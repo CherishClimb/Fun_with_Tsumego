@@ -1,0 +1,28 @@
+{
+  "generatedAt": "2026-12-20T09:36:51.180Z",
+  "attribution": {
+    "source": "GoGameGuru (Younggil An & David Ormerod)",
+    "repoUrl": "https://github.com/gogameguru/go-problems",
+    "license": "CC BY-NC-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+  },
+  "difficulties": {
+    "easy": {
+      "count": 140,
+      "skipped": 0,
+      "file": "/puzzles/easy.json"
+    },
+    "intermediate": {
+      "count": 139,
+      "skipped": 1,
+      "file": "/puzzles/intermediate.json"
+    },
+    "hard": {
+      "count": 140,
+      "skipped": 0,
+      "file": "/puzzles/hard.json"
+    }
+  },
+  "totalPuzzles": 419,
+  "totalSkipped": 1
+}
