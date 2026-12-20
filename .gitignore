@@ -5,3 +5,10 @@ dist/
 *.local
 public/puzzles/.cache
 
+
+# Temporary build output
+.vite/
+.vite-temp/
+*.log
+/tmp/
+/temp/
