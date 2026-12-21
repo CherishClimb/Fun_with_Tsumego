@@ -377,7 +377,7 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
 
   const handleShowSolution = useCallback(() => {
     dirtyReviewRef.current = true;
-    if (status !== 'solved' && !usedSolutionRef.current) {
+    if (status !== 'solved' && status !== 'wrong' && !usedSolutionRef.current) {
       if (sourceMode) recordMiss(puzzle, sourceMode);
       if (!reportedOutcome) onWrong?.(puzzle);
     }
