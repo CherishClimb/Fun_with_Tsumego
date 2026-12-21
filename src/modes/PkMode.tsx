@@ -15,14 +15,18 @@ import { getNickname, normalizeNickname, rememberNickname } from '../utils/hallO
 import {
   buildEmailUrl,
   buildInviteMessage,
+  buildInviteShortText,
   buildInviteUrl,
   buildResultMessage,
+  buildResultShortText,
   buildResultUrl,
   buildWhatsAppUrl,
   createChallengeId,
   formatDuration,
   getCreatorDisplayName,
   getPrizeById,
+  isLocalShareHost,
+  PRODUCTION_SHARE_URL,
   recordCreatedChallenge,
   recordCreatorFinished,
   recordResolvedMatch,
@@ -61,7 +65,7 @@ interface PkModeProps {
   showCoords: boolean;
   onToggleSound: () => void;
   onToggleCoords: () => void;
-  onWeChatShare: (text: string) => void;
+  onWeChatShare: (shortText: string, url: string) => void;
   onCopyText: (text: string, label: string) => void;
 }
 
@@ -104,7 +108,9 @@ export const PkMode: React.FC<PkModeProps> = ({
   const [activeInvite, setActiveInvite] = useState<PkChallengePayload | null>(incomingInvite);
   const [createdPayload, setCreatedPayload] = useState<PkChallengePayload | null>(null);
   const [pendingResultPayload, setPendingResultPayload] = useState<PkResultPayload | null>(null);
+  const [useLiveShareUrl, setUseLiveShareUrl] = useState<boolean>(() => isLocalShareHost());
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const runningLocally = useMemo(() => isLocalShareHost(), []);
 
   const handleRankRangeChange = useCallback(
     (next: RankRange) => {
@@ -358,8 +364,13 @@ export const PkMode: React.FC<PkModeProps> = ({
     advanceOrFinish(0);
   }, [advanceOrFinish]);
 
+  const shareBase = useLiveShareUrl ? PRODUCTION_SHARE_URL : undefined;
   const inviteUrl = useMemo(
-    () => (createdPayload ? buildInviteUrl(createdPayload) : ''),
+    () => (createdPayload ? buildInviteUrl(createdPayload, shareBase) : ''),
+    [createdPayload, shareBase]
+  );
+  const inviteShortText = useMemo(
+    () => (createdPayload ? buildInviteShortText(createdPayload) : ''),
     [createdPayload]
   );
   const inviteMessage = useMemo(
@@ -451,7 +462,8 @@ export const PkMode: React.FC<PkModeProps> = ({
   }
 
   if (phase === 'sendResult' && pendingResultPayload) {
-    const resultUrl = buildResultUrl(pendingResultPayload);
+    const resultUrl = buildResultUrl(pendingResultPayload, shareBase);
+    const resultShortText = buildResultShortText(pendingResultPayload);
     const resultMessage = buildResultMessage(pendingResultPayload, resultUrl);
     const creatorName = getCreatorDisplayName(pendingResultPayload);
     const emailSubject = `${pendingResultPayload.opponent.name} finished your Go PK!`;
@@ -468,9 +480,24 @@ export const PkMode: React.FC<PkModeProps> = ({
             You solved <strong>{pendingResultPayload.opponent.solved}/{pendingResultPayload.opponent.total}</strong> in{' '}
             <strong className="font-mono">{formatDuration(pendingResultPayload.opponent.timeMs)}</strong>
           </p>
-          <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            Send this result link back to <strong>{creatorName}</strong>. Once they finish their turn, you’ll both know the winner &amp; virtual prize!
-          </p>
+          <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-left text-xs leading-relaxed text-stone-700">
+            <span className="font-bold text-stone-900">{pendingResultPayload.opponent.name}</span> finished the PK — click the{' '}
+            <a href={resultUrl} className="font-bold text-amber-800 underline decoration-amber-500 underline-offset-2">
+              Result Link
+            </a>{' '}
+            to reveal the winner!
+          </div>
+          {runningLocally && (
+            <label className="mt-2.5 flex items-center justify-center gap-2 text-[11px] text-amber-900">
+              <input
+                type="checkbox"
+                checked={useLiveShareUrl}
+                onChange={(e) => setUseLiveShareUrl(e.target.checked)}
+                className="h-4 w-4 rounded border-amber-400"
+              />
+              Use live link (friends in WeChat/WhatsApp can’t open localhost)
+            </label>
+          )}
           <div className="mt-4 grid grid-cols-2 gap-2.5">
             <a href={buildWhatsAppUrl(resultMessage)} target="_blank" rel="noopener noreferrer"
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3 text-sm font-bold text-white hover:bg-emerald-700">
@@ -480,17 +507,20 @@ export const PkMode: React.FC<PkModeProps> = ({
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-sky-600 px-3 text-sm font-bold text-white hover:bg-sky-700">
               <Mail className="h-4 w-4" /> Email
             </a>
-            <button type="button" onClick={() => onWeChatShare(resultMessage)}
+            <button type="button" onClick={() => onWeChatShare(resultShortText, resultUrl)}
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-green-700 px-3 text-sm font-bold text-white hover:bg-green-800">
               <Check className="h-4 w-4" /> WeChat
             </button>
-            <button type="button" onClick={() => onCopyText(resultUrl, 'Result link copied!')}
+            <button type="button" onClick={() => onCopyText(resultMessage, 'Result invite copied!')}
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-3 text-sm font-bold text-stone-800 hover:bg-stone-50">
-              <Copy className="h-4 w-4" /> Copy Link
+              <Copy className="h-4 w-4" /> Copy Invite
             </button>
           </div>
+          <p className="mt-2 text-[11px] text-stone-500">
+            Send back to <strong>{creatorName}</strong> so they see the winner &amp; virtual prize!
+          </p>
           <button type="button" onClick={() => { setPendingResultPayload(null); setPhase('hub'); }}
-            className="mt-5 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-stone-300 bg-stone-50 px-4 text-sm font-semibold text-stone-800 hover:bg-stone-100">
+            className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-stone-300 bg-stone-50 px-4 text-sm font-semibold text-stone-800 hover:bg-stone-100">
             Back to PK Hub
           </button>
         </div>
@@ -501,7 +531,7 @@ export const PkMode: React.FC<PkModeProps> = ({
   if (phase === 'share' && createdPayload) {
     const creatorName = getCreatorDisplayName(createdPayload);
     const diffLabel = createdPayload.difficulty === 'mix' ? 'Mixed' : createdPayload.difficulty;
-    const emailSubject = `${creatorName} challenged you to a Go PK!`;
+    const emailSubject = `${creatorName} invited you to PK tsumego!`;
     return (
       <section className="mx-auto w-full max-w-lg px-2 py-4" aria-labelledby="pk-share-title">
         <div className="animate-subtle-pop rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-sm">
@@ -530,9 +560,32 @@ export const PkMode: React.FC<PkModeProps> = ({
             </button>
           )}
 
-          <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            Share this invite via WhatsApp, Email, or WeChat now — you and your friend play the exact same puzzles anytime. When they send their result link back, open it to see your <strong>prize popup or rematch</strong>!
-          </p>
+          {/* Clean preview message instead of dumping raw base64 URL */}
+          <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-left text-xs leading-relaxed text-amber-950">
+            <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+              Invite Preview
+            </div>
+            <strong>{creatorName}</strong> invited you to PK tsumego! Click the{' '}
+            <a
+              href={inviteUrl}
+              className="font-bold text-amber-900 underline decoration-amber-600 underline-offset-2"
+            >
+              Challenge Link
+            </a>{' '}
+            to accept the challenge!
+          </div>
+
+          {runningLocally && (
+            <label className="mt-2.5 flex items-center justify-center gap-2 text-[11px] text-amber-900">
+              <input
+                type="checkbox"
+                checked={useLiveShareUrl}
+                onChange={(e) => setUseLiveShareUrl(e.target.checked)}
+                className="h-4 w-4 rounded border-amber-400"
+              />
+              Use live link (friends in WeChat/WhatsApp can’t open localhost)
+            </label>
+          )}
 
           <div className="mt-4 grid grid-cols-2 gap-2.5">
             <a
@@ -553,7 +606,7 @@ export const PkMode: React.FC<PkModeProps> = ({
             </a>
             <button
               type="button"
-              onClick={() => onWeChatShare(inviteMessage)}
+              onClick={() => onWeChatShare(inviteShortText, inviteUrl)}
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-green-700 px-3 text-sm font-bold text-white hover:bg-green-800"
             >
               <Check className="h-4 w-4" />
@@ -561,11 +614,11 @@ export const PkMode: React.FC<PkModeProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onCopyText(inviteUrl, 'PK invite link copied!')}
+              onClick={() => onCopyText(inviteMessage, 'Invite copied!')}
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-3 text-sm font-bold text-stone-800 hover:bg-stone-50"
             >
               <Copy className="h-4 w-4" />
-              Copy Link
+              Copy Invite
             </button>
           </div>
 

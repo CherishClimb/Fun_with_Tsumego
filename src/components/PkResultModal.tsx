@@ -4,10 +4,13 @@ import type { PkMatchRecord } from '../utils/pkChallenge';
 import {
   buildEmailUrl,
   buildResultMessage,
+  buildResultShortText,
   buildResultUrl,
   buildWhatsAppUrl,
   formatDuration,
   getPrizeById,
+  isLocalShareHost,
+  PRODUCTION_SHARE_URL,
 } from '../utils/pkChallenge';
 import { formatRankRange, type RankRange } from '../utils/rankScale';
 
@@ -15,7 +18,7 @@ interface PkResultModalProps {
   record: PkMatchRecord | null;
   onClose: () => void;
   onPkAgain: (difficulty: PkMatchRecord['difficulty'], count: number, rankRange?: RankRange) => void;
-  onWeChatShare: (text: string) => void;
+  onWeChatShare: (shortText: string, url: string) => void;
   onCopyText: (text: string, label: string) => void;
 }
 
@@ -51,7 +54,8 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
     creator: record.creator,
     opponent: record.opponent,
   };
-  const resultUrl = buildResultUrl(resultPayload);
+  const resultUrl = buildResultUrl(resultPayload, isLocalShareHost() ? PRODUCTION_SHARE_URL : undefined);
+  const resultShortText = buildResultShortText(resultPayload);
   const resultMessage = buildResultMessage(resultPayload, resultUrl);
   const subject = isWin
     ? `PK Result: I won on Fun_with_Tsumego!`
@@ -194,7 +198,7 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
               </a>
               <button
                 type="button"
-                onClick={() => onWeChatShare(resultMessage)}
+                onClick={() => onWeChatShare(resultShortText, resultUrl)}
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-green-700 px-2.5 text-xs font-bold text-white hover:bg-green-800"
               >
                 <Check className="h-4 w-4" />
@@ -202,11 +206,11 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onCopyText(resultUrl, 'Result link copied!')}
+                onClick={() => onCopyText(resultMessage, 'Result invite copied!')}
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-2.5 text-xs font-bold text-stone-800 hover:bg-stone-100"
               >
                 <Copy className="h-4 w-4" />
-                Copy Link
+                Copy Invite
               </button>
             </div>
           </div>

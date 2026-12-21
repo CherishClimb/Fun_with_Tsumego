@@ -30,12 +30,13 @@ const pkUrl = await loadModule('src/utils/pkChallenge.ts', {
 });
 const pk = await import(pkUrl);
 
-// 1. UTF-8 / Chinese nickname invite link round-trip
+// 1. UTF-8 / Chinese nickname compact ?p= invite link round-trip
 const invite = {
   v: 1,
   id: 'match-abc123',
   difficulty: 'easy',
   puzzleIds: ['easy-ggg-easy-01', 'easy-ggg-easy-02', 'easy-ggg-easy-03'],
+  creatorName: '围棋高手',
   creator: {
     name: '围棋高手',
     solved: 2,
@@ -44,13 +45,17 @@ const invite = {
     finishedAt: '2026-12-20T22:00:00.000Z',
   },
 };
-const inviteUrl = pk.buildInviteUrl(invite, 'https://example.com/');
-const inviteHash = inviteUrl.slice(inviteUrl.indexOf('#'));
-const parsedInvite = pk.parseChallengeHash(inviteHash);
+const inviteUrl = pk.buildInviteUrl(invite, 'https://tsumegochallenge.curigrove.com/');
+assert.ok(inviteUrl.includes('?p='), 'Expected compact ?p= query URL for WeChat safety');
+assert.ok(inviteUrl.length < 220, `Expected compact URL (<220 chars), got ${inviteUrl.length}`);
+const inviteSearch = inviteUrl.slice(inviteUrl.indexOf('?'));
+const parsedInvite = pk.parseChallengeFromLocation(inviteSearch, '');
 assert.equal(parsedInvite?.kind, 'invite');
 assert.deepEqual(parsedInvite?.payload, invite);
+// Trailing Chinese/English punctuation glued by WeChat auto-linker
+assert.equal(pk.parseChallengeFromLocation(`${inviteSearch}。！`, '')?.kind, 'invite');
 
-// 2. Result link round-trip
+// 2. Result ?pr= link round-trip + legacy #pk= backward compat
 const resultPayload = {
   ...invite,
   opponent: {
@@ -61,10 +66,14 @@ const resultPayload = {
     finishedAt: '2026-12-20T22:10:00.000Z',
   },
 };
-const resultUrl = pk.buildResultUrl(resultPayload, 'https://example.com/');
-const parsedResult = pk.parseChallengeHash(resultUrl.slice(resultUrl.indexOf('#')));
+const resultUrl = pk.buildResultUrl(resultPayload, 'https://tsumegochallenge.curigrove.com/');
+assert.ok(resultUrl.includes('?pr='));
+const parsedResult = pk.parseChallengeFromLocation(resultUrl.slice(resultUrl.indexOf('?')), '');
 assert.equal(parsedResult?.kind, 'result');
 assert.deepEqual(parsedResult?.payload, resultPayload);
+
+const legacyHash = `#pk=${pk.encodeBase64Url(invite)}`;
+assert.equal(pk.parseChallengeFromLocation('', legacyHash)?.kind, 'invite');
 
 // 3. Reject malformed hashes gracefully
 assert.equal(pk.parseChallengeHash('#pk=not-valid-base64!!!'), null);
@@ -115,20 +124,22 @@ const unplayedInvite = {
   puzzleIds: ['easy-ggg-easy-01', 'easy-ggg-easy-02'],
   creatorName: 'Mei',
 };
-const unplayedUrl = pk.buildInviteUrl(unplayedInvite, 'https://example.com/');
-const parsedUnplayed = pk.parseChallengeHash(unplayedUrl.slice(unplayedUrl.indexOf('#')));
+const unplayedUrl = pk.buildInviteUrl(unplayedInvite, 'https://tsumegochallenge.curigrove.com/');
+assert.ok(unplayedUrl.length < 150, `Expected ultra-short unplayed invite (<150 chars), got ${unplayedUrl.length}`);
+const parsedUnplayed = pk.parseChallengeFromLocation(unplayedUrl.slice(unplayedUrl.indexOf('?')), '');
 assert.equal(parsedUnplayed?.kind, 'invite');
 assert.equal(parsedUnplayed?.payload.creatorName, 'Mei');
 assert.equal(parsedUnplayed?.payload.creator, undefined);
-assert.match(pk.buildInviteMessage(unplayedInvite, unplayedUrl), /Mei invited you/);
+assert.match(pk.buildInviteMessage(unplayedInvite, unplayedUrl), /Mei invited you to PK tsumego/);
+assert.match(pk.buildInviteMessage(unplayedInvite, unplayedUrl), /Click the link to accept the challenge/);
 
 let s2 = pk.recordCreatedChallenge({ matches: [], pendingPopupIds: [], prizesEarned: [] }, unplayedInvite);
 const oppOnlyResult = {
   ...unplayedInvite,
   opponent: { name: 'Ken', solved: 1, total: 2, timeMs: 30000, finishedAt: '2026-12-21T08:00:00.000Z' },
 };
-const pkrUrl = pk.buildResultUrl(oppOnlyResult, 'https://example.com/');
-assert.equal(pk.parseChallengeHash(pkrUrl.slice(pkrUrl.indexOf('#')))?.kind, 'result');
+const pkrUrl = pk.buildResultUrl(oppOnlyResult, 'https://tsumegochallenge.curigrove.com/');
+assert.equal(pk.parseChallengeFromLocation(pkrUrl.slice(pkrUrl.indexOf('?')), '')?.kind, 'result');
 // Opponent result arrives before creator plays
 const arrivedEarly = pk.recordResolvedMatch(s2, oppOnlyResult, 'creator', true);
 assert.equal(arrivedEarly.record.outcome, undefined);

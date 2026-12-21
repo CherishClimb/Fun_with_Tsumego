@@ -38,7 +38,7 @@ import { PackSelector } from './components/PackSelector';
 import {
   dismissPendingPopup,
   loadPkStore,
-  parseChallengeHash,
+  parseChallengeFromLocation,
   recordResolvedMatch,
   type PkChallengePayload,
   type PkDifficulty,
@@ -137,18 +137,32 @@ export default function App() {
   }, []);
 
   const handleWeChatShare = useCallback(
-    (text: string) => {
-      handleCopyText(text, 'Copied! Open WeChat and paste to your friend.');
+    (shortText: string, url: string) => {
+      const fullText = `${shortText}\n${url}`;
+      const isMobile = /Android|iPhone|iPad|iPod|MicroMessenger/i.test(navigator.userAgent);
+      if (isMobile && typeof navigator.share === 'function') {
+        navigator
+          .share({ title: 'Fun_with_Tsumego PK', text: shortText, url })
+          .catch((err: unknown) => {
+            if (err instanceof DOMException && err.name === 'AbortError') return;
+            handleCopyText(fullText, 'Invite copied! Open WeChat and paste to your friend.');
+          });
+        return;
+      }
+      handleCopyText(fullText, 'Invite copied! Open WeChat and paste to your friend.');
+      if (isMobile && !/MicroMessenger/i.test(navigator.userAgent)) {
+        window.location.href = 'weixin://';
+      }
     },
     [handleCopyText]
   );
 
-  // Detect async PK invite (#pk=...) or result link (#pkr=...) and queue return popup
+  // Detect async PK invite (?p= / #pk=) or result link (?pr= / #pkr=) and queue return popup
   useEffect(() => {
-    const processHash = () => {
-      const parsed = parseChallengeHash(window.location.hash);
+    const processLocation = () => {
+      const parsed = parseChallengeFromLocation(window.location.search, window.location.hash);
       if (!parsed) return;
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      window.history.replaceState(null, '', window.location.pathname);
       if (parsed.kind === 'invite') {
         setIncomingInvite(parsed.payload);
         setMode('pk');
@@ -165,9 +179,9 @@ export default function App() {
         setMode('pk');
       }
     };
-    processHash();
-    window.addEventListener('hashchange', processHash);
-    return () => window.removeEventListener('hashchange', processHash);
+    processLocation();
+    window.addEventListener('hashchange', processLocation);
+    return () => window.removeEventListener('hashchange', processLocation);
   }, []);
 
   // Automatically show unread winner/loser return popup on return to the page

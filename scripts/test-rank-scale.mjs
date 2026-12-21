@@ -130,8 +130,8 @@ const inviteWithRange = {
   puzzleIds: ['p3', 'p4'],
   creator: { name: 'Mei', solved: 2, total: 2, timeMs: 30000, finishedAt: '2026-12-20T22:00:00.000Z' },
 };
-const url = pk.buildInviteUrl(inviteWithRange, 'https://example.com/');
-const parsed = pk.parseChallengeHash(url.slice(url.indexOf('#')));
+const url = pk.buildInviteUrl(inviteWithRange, 'https://tsumegochallenge.curigrove.com/');
+const parsed = pk.parseChallengeFromLocation(url.slice(url.indexOf('?')), '');
 assert.equal(parsed?.kind, 'invite');
 assert.deepEqual(parsed?.payload.rankRange, { minRank: -8, maxRank: -1 });
 assert.match(pk.buildInviteMessage(inviteWithRange, url), /9k–2k/);
@@ -139,7 +139,7 @@ assert.match(pk.buildInviteMessage(inviteWithRange, url), /9k–2k/);
 // Backward compatibility: no rankRange field
 const legacyInvite = { ...inviteWithRange };
 delete legacyInvite.rankRange;
-const legacyUrl = pk.buildInviteUrl(legacyInvite, 'https://example.com/');
-assert.equal(pk.parseChallengeHash(legacyUrl.slice(legacyUrl.indexOf('#')))?.kind, 'invite');
+const legacyUrl = pk.buildInviteUrl(legacyInvite, 'https://tsumegochallenge.curigrove.com/');
+assert.equal(pk.parseChallengeFromLocation(legacyUrl.slice(legacyUrl.indexOf('?')), '')?.kind, 'invite');
 
 console.log('Rank scale parsing, fallback, auto-swap, filtering, fairness, persistence, and PK range checks passed.');

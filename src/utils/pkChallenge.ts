@@ -191,12 +191,160 @@ function isValidPuzzleIds(v: unknown): v is string[] {
   );
 }
 
+const DIFF_TO_CODE: Record<PkDifficulty, string> = {
+  mix: 'm',
+  easy: 'e',
+  intermediate: 'i',
+  hard: 'h',
+};
+
+const CODE_TO_DIFF: Record<string, PkDifficulty> = {
+  m: 'mix',
+  e: 'easy',
+  i: 'intermediate',
+  h: 'hard',
+};
+
+export const PRODUCTION_SHARE_URL = 'https://tsumegochallenge.curigrove.com/';
+
+export function isLocalShareHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const h = window.location.hostname;
+  return h === 'localhost' || h === '127.0.0.1' || h === '0.0.0.0' || h.endsWith('.local');
+}
+
+function getDefaultShareBaseUrl(useLiveUrl = false): string {
+  if (useLiveUrl) return PRODUCTION_SHARE_URL;
+  if (typeof window !== 'undefined') return `${window.location.origin}${window.location.pathname}`;
+  return PRODUCTION_SHARE_URL;
+}
+
+// Compact GoGameGuru IDs so WeChat / WhatsApp / SMS links stay short and un-truncated.
+function compactPuzzleId(id: string): string {
+  const m = id.match(/^(?:easy|intermediate|hard)-ggg-(easy|intermediate|hard)-(\d+)$/);
+  if (!m) return id;
+  const prefix = m[1] === 'easy' ? 'e' : m[1] === 'intermediate' ? 'i' : 'h';
+  return `${prefix}${m[2]}`;
+}
+
+function expandPuzzleId(token: string): string {
+  const m = token.match(/^([eih])(\d+)$/);
+  if (!m) return token;
+  const diff = m[1] === 'e' ? 'easy' : m[1] === 'i' ? 'intermediate' : 'hard';
+  return `${diff}-ggg-${diff}-${m[2]}`;
+}
+
+function stripTrailingPunctuation(raw: string): string {
+  return raw.replace(/[,.;:!?。，；：！？)）】》」"']+$/g, '');
+}
+
+function packPlayerResult(r?: PkPlayerResult): [string, number, number, number, number] | 0 {
+  if (!r) return 0;
+  return [r.name, r.solved, r.total, Math.max(0, Math.round(r.timeMs)), Math.floor(Date.parse(r.finishedAt) / 1000)];
+}
+
+function unpackPlayerResult(arr: unknown): PkPlayerResult | undefined {
+  if (!Array.isArray(arr) || arr.length !== 5) return undefined;
+  const [name, solved, total, timeMs, finishedSec] = arr;
+  if (typeof finishedSec !== 'number' || !Number.isFinite(finishedSec)) return undefined;
+  const result: PkPlayerResult = {
+    name: String(name),
+    solved: Number(solved),
+    total: Number(total),
+    timeMs: Number(timeMs),
+    finishedAt: new Date(finishedSec * 1000).toISOString(),
+  };
+  return isValidPlayerResult(result) ? result : undefined;
+}
+
+function decodeCompactV2(
+  kind: 'invite' | 'result',
+  rawToken: string
+): { kind: 'invite'; payload: PkChallengePayload } | { kind: 'result'; payload: PkResultPayload } | null {
+  try {
+    const cleaned = stripTrailingPunctuation(rawToken);
+    const data = decodeBase64Url(cleaned);
+    if (!Array.isArray(data)) return null;
+    const [id, diffCode, rangeArr, idsArr, creatorName, creatorPacked, oppPacked] = data;
+    const difficulty = typeof diffCode === 'string' ? CODE_TO_DIFF[diffCode] : undefined;
+    if (typeof id !== 'string' || !id || id.length > 40 || !difficulty) return null;
+    if (!Array.isArray(idsArr) || idsArr.length === 0 || idsArr.length > 20) return null;
+    const puzzleIds = idsArr.map((t) => expandPuzzleId(String(t)));
+    if (!isValidPuzzleIds(puzzleIds)) return null;
+    let rankRange: RankRange | undefined;
+    if (Array.isArray(rangeArr) && rangeArr.length === 2) {
+      const candidate = { minRank: rangeArr[0], maxRank: rangeArr[1] };
+      if (!isValidRankRange(candidate)) return null;
+      rankRange = candidate;
+    }
+    const creator = creatorPacked ? unpackPlayerResult(creatorPacked) : undefined;
+    if (creatorPacked && !creator) return null;
+    const resolvedName = typeof creatorName === 'string' && isValidName(creatorName) ? creatorName : creator?.name;
+    if (!creator && !resolvedName) return null;
+
+    if (kind === 'invite') {
+      return {
+        kind: 'invite',
+        payload: {
+          v: 1,
+          id,
+          difficulty,
+          ...(rankRange ? { rankRange } : {}),
+          puzzleIds,
+          ...(resolvedName ? { creatorName: resolvedName } : {}),
+          ...(creator ? { creator } : {}),
+        },
+      };
+    }
+
+    const opponent = unpackPlayerResult(oppPacked);
+    if (!opponent) return null;
+    return {
+      kind: 'result',
+      payload: {
+        v: 1,
+        id,
+        difficulty,
+        ...(rankRange ? { rankRange } : {}),
+        puzzleIds,
+        ...(resolvedName ? { creatorName: resolvedName } : {}),
+        ...(creator ? { creator } : {}),
+        opponent,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function parseChallengeFromLocation(
+  search: string,
+  hash: string
+): { kind: 'invite'; payload: PkChallengePayload } | { kind: 'result'; payload: PkResultPayload } | null {
+  try {
+    const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+    const p = params.get('p');
+    if (p) return decodeCompactV2('invite', p);
+    const pr = params.get('pr');
+    if (pr) return decodeCompactV2('result', pr);
+    const pk = params.get('pk');
+    if (pk) return parseChallengeHash(`#pk=${stripTrailingPunctuation(pk)}`);
+    const pkr = params.get('pkr');
+    if (pkr) return parseChallengeHash(`#pkr=${stripTrailingPunctuation(pkr)}`);
+  } catch {
+    // Fall through to hash parser
+  }
+  return parseChallengeHash(hash);
+}
+
 export function parseChallengeHash(hash: string):
   | { kind: 'invite'; payload: PkChallengePayload }
   | { kind: 'result'; payload: PkResultPayload }
   | null {
   try {
-    const clean = hash.startsWith('#') ? hash.slice(1) : hash;
+    const clean = stripTrailingPunctuation(hash.startsWith('#') ? hash.slice(1) : hash);
+    if (clean.startsWith('p=')) return decodeCompactV2('invite', clean.slice(2));
+    if (clean.startsWith('pr=')) return decodeCompactV2('result', clean.slice(3));
     if (clean.startsWith('pk=')) {
       const data = decodeBase64Url(clean.slice(3)) as Partial<PkChallengePayload>;
       const hasCreator =
@@ -245,17 +393,31 @@ export function parseChallengeHash(hash: string):
 }
 
 export function buildInviteUrl(payload: PkChallengePayload, baseUrl?: string): string {
-  const base =
-    baseUrl ??
-    (typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '');
-  return `${base}#pk=${encodeBase64Url(payload)}`;
+  const base = (baseUrl ?? getDefaultShareBaseUrl()).split('?')[0].split('#')[0];
+  const compact = [
+    payload.id,
+    DIFF_TO_CODE[payload.difficulty],
+    payload.rankRange ? [payload.rankRange.minRank, payload.rankRange.maxRank] : 0,
+    payload.puzzleIds.map(compactPuzzleId),
+    getCreatorDisplayName(payload),
+    packPlayerResult(payload.creator),
+  ];
+  // Use ?p= query parameter instead of #hash so WeChat's in-app browser preserves the payload.
+  return `${base}?p=${encodeBase64Url(compact)}`;
 }
 
 export function buildResultUrl(payload: PkResultPayload, baseUrl?: string): string {
-  const base =
-    baseUrl ??
-    (typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '');
-  return `${base}#pkr=${encodeBase64Url(payload)}`;
+  const base = (baseUrl ?? getDefaultShareBaseUrl()).split('?')[0].split('#')[0];
+  const compact = [
+    payload.id,
+    DIFF_TO_CODE[payload.difficulty],
+    payload.rankRange ? [payload.rankRange.minRank, payload.rankRange.maxRank] : 0,
+    payload.puzzleIds.map(compactPuzzleId),
+    getCreatorDisplayName(payload),
+    packPlayerResult(payload.creator),
+    packPlayerResult(payload.opponent),
+  ];
+  return `${base}?pr=${encodeBase64Url(compact)}`;
 }
 
 export function formatDuration(ms: number): string {
@@ -311,51 +473,37 @@ export function resolvePuzzlesByIds(allPuzzles: Puzzle[], ids: string[]): Puzzle
   });
 }
 
-export function buildInviteMessage(payload: PkChallengePayload, url: string): string {
+export function buildInviteShortText(payload: PkChallengePayload): string {
   const diffLabel = payload.difficulty === 'mix' ? 'Mixed' : payload.difficulty;
   const rangeLabel = payload.rankRange ? `, ${formatRankRange(payload.rankRange)}` : '';
   const name = getCreatorDisplayName(payload);
   if (payload.creator) {
-    return (
-      `⚫⚪ Fun_with_Tsumego PK Challenge!\n` +
-      `${name} solved ${payload.creator.solved}/${payload.creator.total} ` +
-      `(${diffLabel}${rangeLabel}, ${formatDuration(payload.creator.timeMs)}).\n` +
-      `Play the exact same problems to beat their score:\n${url}`
-    );
+    return `${name} invited you to PK tsumego (${payload.creator.solved}/${payload.creator.total}, ${diffLabel}${rangeLabel}, ${formatDuration(payload.creator.timeMs)})! Click the link to accept the challenge:`;
   }
-  return (
-    `⚫⚪ Fun_with_Tsumego PK Challenge!\n` +
-    `${name} invited you to a ${payload.puzzleIds.length}-puzzle Go PK (${diffLabel}${rangeLabel}).\n` +
-    `Play the exact same problems and send your result back:\n${url}`
-  );
+  return `${name} invited you to PK tsumego (${payload.puzzleIds.length} puzzles, ${diffLabel}${rangeLabel})! Click the link to accept the challenge:`;
 }
 
-export function buildResultMessage(
-  payload: PkResultPayload,
-  url: string
-): string {
+export function buildInviteMessage(payload: PkChallengePayload, url: string): string {
+  return `${buildInviteShortText(payload)}\n${url}`;
+}
+
+export function buildResultShortText(payload: PkResultPayload): string {
   const creatorName = getCreatorDisplayName(payload);
   if (!payload.creator) {
-    return (
-      `⚫⚪ Fun_with_Tsumego PK Result!\n` +
-      `${payload.opponent.name} finished the ${payload.opponent.total}-puzzle PK: ` +
-      `${payload.opponent.solved}/${payload.opponent.total} (${formatDuration(payload.opponent.timeMs)}).\n` +
-      `Open to finish your turn & see the winner:\n${url}`
-    );
+    return `${payload.opponent.name} finished your tsumego PK (${payload.opponent.solved}/${payload.opponent.total}, ${formatDuration(payload.opponent.timeMs)})! Click the link to play your turn & reveal the winner:`;
   }
   const { opponentOutcome } = judgePkMatch(payload.creator, payload.opponent);
   const headline =
     opponentOutcome === 'win'
-      ? `${payload.opponent.name} won the PK!`
+      ? `${payload.opponent.name} won the tsumego PK!`
       : opponentOutcome === 'loss'
-      ? `${creatorName} won the PK!`
-      : `It's a Draw!`;
-  return (
-    `⚫⚪ Fun_with_Tsumego PK Result: ${headline}\n` +
-    `${creatorName}: ${payload.creator.solved}/${payload.creator.total} (${formatDuration(payload.creator.timeMs)})\n` +
-    `${payload.opponent.name}: ${payload.opponent.solved}/${payload.opponent.total} (${formatDuration(payload.opponent.timeMs)})\n` +
-    `Open to see the prize & rematch:\n${url}`
-  );
+      ? `${creatorName} won the tsumego PK!`
+      : `Draw in the tsumego PK!`;
+  return `${headline} (${creatorName} ${payload.creator.solved}/${payload.creator.total} vs ${payload.opponent.name} ${payload.opponent.solved}/${payload.opponent.total}). Click the link to see your prize & rematch:`;
+}
+
+export function buildResultMessage(payload: PkResultPayload, url: string): string {
+  return `${buildResultShortText(payload)}\n${url}`;
 }
 
 export function buildWhatsAppUrl(text: string): string {
