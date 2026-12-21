@@ -35,7 +35,7 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [record, onClose]);
 
-  if (!record || !record.opponent || !record.outcome) return null;
+  if (!record || !record.creator || !record.opponent || !record.outcome) return null;
 
   const isWin = record.outcome === 'win';
   const isLoss = record.outcome === 'loss';
@@ -47,6 +47,7 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
     difficulty: record.difficulty,
     ...(record.rankRange ? { rankRange: record.rankRange } : {}),
     puzzleIds: record.puzzleIds,
+    creatorName: record.creator.name,
     creator: record.creator,
     opponent: record.opponent,
   };

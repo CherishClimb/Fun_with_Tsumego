@@ -107,4 +107,39 @@ store = pk.dismissPendingPopup(winRes.store, 'match-abc123');
 assert.equal(store.pendingPopupIds.length, 0);
 assert.equal(pk.loadPkStore().prizesEarned.length, 1);
 
-console.log('PK challenge round-trip, malformed hash, judging, share URLs, and popup persistence checks passed.');
+// 7. Create-before-play flow: invite with creatorName only -> opponent plays first -> creator finishes second
+const unplayedInvite = {
+  v: 1,
+  id: 'create-first-1',
+  difficulty: 'easy',
+  puzzleIds: ['easy-ggg-easy-01', 'easy-ggg-easy-02'],
+  creatorName: 'Mei',
+};
+const unplayedUrl = pk.buildInviteUrl(unplayedInvite, 'https://example.com/');
+const parsedUnplayed = pk.parseChallengeHash(unplayedUrl.slice(unplayedUrl.indexOf('#')));
+assert.equal(parsedUnplayed?.kind, 'invite');
+assert.equal(parsedUnplayed?.payload.creatorName, 'Mei');
+assert.equal(parsedUnplayed?.payload.creator, undefined);
+assert.match(pk.buildInviteMessage(unplayedInvite, unplayedUrl), /Mei invited you/);
+
+let s2 = pk.recordCreatedChallenge({ matches: [], pendingPopupIds: [], prizesEarned: [] }, unplayedInvite);
+const oppOnlyResult = {
+  ...unplayedInvite,
+  opponent: { name: 'Ken', solved: 1, total: 2, timeMs: 30000, finishedAt: '2026-12-21T08:00:00.000Z' },
+};
+const pkrUrl = pk.buildResultUrl(oppOnlyResult, 'https://example.com/');
+assert.equal(pk.parseChallengeHash(pkrUrl.slice(pkrUrl.indexOf('#')))?.kind, 'result');
+// Opponent result arrives before creator plays
+const arrivedEarly = pk.recordResolvedMatch(s2, oppOnlyResult, 'creator', true);
+assert.equal(arrivedEarly.record.outcome, undefined);
+assert.equal(arrivedEarly.store.pendingPopupIds.length, 0);
+// Now creator finishes -> resolves immediately & queues winner popup!
+const creatorDone = pk.recordCreatorFinished(arrivedEarly.store, {
+  ...unplayedInvite,
+  creator: { name: 'Mei', solved: 2, total: 2, timeMs: 25000, finishedAt: '2026-12-21T08:05:00.000Z' },
+});
+assert.equal(creatorDone.resolved, true);
+assert.equal(creatorDone.record.outcome, 'win');
+assert.deepEqual(creatorDone.store.pendingPopupIds, ['create-first-1']);
+
+console.log('PK challenge round-trip, create-before-play, malformed hash, judging, share URLs, and popup persistence checks passed.');

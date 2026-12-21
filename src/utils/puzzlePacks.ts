@@ -79,8 +79,17 @@ export function parsePuzzleArray(value: unknown, packId: string, difficulty?: Di
     return { ...p, id: scopedPuzzleId(packId, p.id), localId: p.id, packId } as unknown as Puzzle;
   });
 }
+function resolveAssetUrl(validatedPath: string): string {
+  const base =
+    typeof import.meta !== 'undefined' && typeof import.meta.env?.BASE_URL === 'string'
+      ? import.meta.env.BASE_URL
+      : '/';
+  const normalizedBase = base === './' ? '.' : base.replace(/\/$/, '');
+  return `${normalizedBase}${validatedPath}`;
+}
 async function readJson(path: string, signal?: AbortSignal): Promise<unknown> {
-  const response = await fetch(puzzleAssetPath(path), { signal });
+  const validated = puzzleAssetPath(path);
+  const response = await fetch(resolveAssetUrl(validated), { signal });
   if (!response.ok) throw new Error(`Could not load ${path} (${response.status}).`);
   return response.json();
 }

@@ -23,7 +23,8 @@ export interface PkChallengePayload {
   difficulty: PkDifficulty;
   rankRange?: RankRange;
   puzzleIds: string[];
-  creator: PkPlayerResult;
+  creatorName?: string;
+  creator?: PkPlayerResult;
 }
 
 export interface PkResultPayload {
@@ -32,7 +33,8 @@ export interface PkResultPayload {
   difficulty: PkDifficulty;
   rankRange?: RankRange;
   puzzleIds: string[];
-  creator: PkPlayerResult;
+  creatorName?: string;
+  creator?: PkPlayerResult;
   opponent: PkPlayerResult;
 }
 
@@ -52,7 +54,8 @@ export interface PkMatchRecord {
   difficulty: PkDifficulty;
   rankRange?: RankRange;
   puzzleIds: string[];
-  creator: PkPlayerResult;
+  creatorName?: string;
+  creator?: PkPlayerResult;
   opponent?: PkPlayerResult;
   outcome?: PkOutcome; // Perspective of the local user
   prizeId?: string;
@@ -149,13 +152,19 @@ export function decodeBase64Url(encoded: string): unknown {
   return JSON.parse(json);
 }
 
+function isValidName(v: unknown): v is string {
+  return typeof v === 'string' && v.length > 0 && v.length <= 24;
+}
+
+export function getCreatorDisplayName(p: { creator?: PkPlayerResult; creatorName?: string }): string {
+  return p.creator?.name ?? p.creatorName ?? 'Challenger';
+}
+
 function isValidPlayerResult(v: unknown): v is PkPlayerResult {
   if (!v || typeof v !== 'object') return false;
   const p = v as PkPlayerResult;
   return (
-    typeof p.name === 'string' &&
-    p.name.length > 0 &&
-    p.name.length <= 24 &&
+    isValidName(p.name) &&
     Number.isSafeInteger(p.solved) &&
     p.solved >= 0 &&
     Number.isSafeInteger(p.total) &&
@@ -190,6 +199,9 @@ export function parseChallengeHash(hash: string):
     const clean = hash.startsWith('#') ? hash.slice(1) : hash;
     if (clean.startsWith('pk=')) {
       const data = decodeBase64Url(clean.slice(3)) as Partial<PkChallengePayload>;
+      const hasCreator =
+        (data?.creator !== undefined && isValidPlayerResult(data.creator)) ||
+        (data?.creator === undefined && isValidName(data?.creatorName));
       if (
         data &&
         data.v === 1 &&
@@ -199,7 +211,7 @@ export function parseChallengeHash(hash: string):
         isValidDifficulty(data.difficulty) &&
         (data.rankRange === undefined || isValidRankRange(data.rankRange)) &&
         isValidPuzzleIds(data.puzzleIds) &&
-        isValidPlayerResult(data.creator)
+        hasCreator
       ) {
         return { kind: 'invite', payload: data as PkChallengePayload };
       }
@@ -207,6 +219,9 @@ export function parseChallengeHash(hash: string):
     }
     if (clean.startsWith('pkr=')) {
       const data = decodeBase64Url(clean.slice(4)) as Partial<PkResultPayload>;
+      const hasCreator =
+        (data?.creator !== undefined && isValidPlayerResult(data.creator)) ||
+        (data?.creator === undefined && isValidName(data?.creatorName));
       if (
         data &&
         data.v === 1 &&
@@ -216,7 +231,7 @@ export function parseChallengeHash(hash: string):
         isValidDifficulty(data.difficulty) &&
         (data.rankRange === undefined || isValidRankRange(data.rankRange)) &&
         isValidPuzzleIds(data.puzzleIds) &&
-        isValidPlayerResult(data.creator) &&
+        hasCreator &&
         isValidPlayerResult(data.opponent)
       ) {
         return { kind: 'result', payload: data as PkResultPayload };
@@ -299,11 +314,19 @@ export function resolvePuzzlesByIds(allPuzzles: Puzzle[], ids: string[]): Puzzle
 export function buildInviteMessage(payload: PkChallengePayload, url: string): string {
   const diffLabel = payload.difficulty === 'mix' ? 'Mixed' : payload.difficulty;
   const rangeLabel = payload.rankRange ? `, ${formatRankRange(payload.rankRange)}` : '';
+  const name = getCreatorDisplayName(payload);
+  if (payload.creator) {
+    return (
+      `⚫⚪ Fun_with_Tsumego PK Challenge!\n` +
+      `${name} solved ${payload.creator.solved}/${payload.creator.total} ` +
+      `(${diffLabel}${rangeLabel}, ${formatDuration(payload.creator.timeMs)}).\n` +
+      `Play the exact same problems to beat their score:\n${url}`
+    );
+  }
   return (
     `⚫⚪ Fun_with_Tsumego PK Challenge!\n` +
-    `${payload.creator.name} solved ${payload.creator.solved}/${payload.creator.total} ` +
-    `(${diffLabel}${rangeLabel}, ${formatDuration(payload.creator.timeMs)}).\n` +
-    `Play the exact same problems to beat their score:\n${url}`
+    `${name} invited you to a ${payload.puzzleIds.length}-puzzle Go PK (${diffLabel}${rangeLabel}).\n` +
+    `Play the exact same problems and send your result back:\n${url}`
   );
 }
 
@@ -311,16 +334,25 @@ export function buildResultMessage(
   payload: PkResultPayload,
   url: string
 ): string {
+  const creatorName = getCreatorDisplayName(payload);
+  if (!payload.creator) {
+    return (
+      `⚫⚪ Fun_with_Tsumego PK Result!\n` +
+      `${payload.opponent.name} finished the ${payload.opponent.total}-puzzle PK: ` +
+      `${payload.opponent.solved}/${payload.opponent.total} (${formatDuration(payload.opponent.timeMs)}).\n` +
+      `Open to finish your turn & see the winner:\n${url}`
+    );
+  }
   const { opponentOutcome } = judgePkMatch(payload.creator, payload.opponent);
   const headline =
     opponentOutcome === 'win'
       ? `${payload.opponent.name} won the PK!`
       : opponentOutcome === 'loss'
-      ? `${payload.creator.name} won the PK!`
+      ? `${creatorName} won the PK!`
       : `It's a Draw!`;
   return (
     `⚫⚪ Fun_with_Tsumego PK Result: ${headline}\n` +
-    `${payload.creator.name}: ${payload.creator.solved}/${payload.creator.total} (${formatDuration(payload.creator.timeMs)})\n` +
+    `${creatorName}: ${payload.creator.solved}/${payload.creator.total} (${formatDuration(payload.creator.timeMs)})\n` +
     `${payload.opponent.name}: ${payload.opponent.solved}/${payload.opponent.total} (${formatDuration(payload.opponent.timeMs)})\n` +
     `Open to see the prize & rematch:\n${url}`
   );
@@ -346,7 +378,7 @@ export function loadPkStore(): PkStore {
             isValidDifficulty(m.difficulty) &&
             (m.rankRange === undefined || isValidRankRange(m.rankRange)) &&
             isValidPuzzleIds(m.puzzleIds) &&
-            isValidPlayerResult(m.creator)
+            ((m.creator !== undefined && isValidPlayerResult(m.creator)) || isValidName(m.creatorName))
         )
       : [];
     const pendingPopupIds = Array.isArray(raw.pendingPopupIds)
@@ -377,8 +409,9 @@ export function recordCreatedChallenge(store: PkStore, payload: PkChallengePaylo
     difficulty: payload.difficulty,
     ...(payload.rankRange ? { rankRange: payload.rankRange } : {}),
     puzzleIds: payload.puzzleIds,
-    creator: payload.creator,
-    updatedAt: payload.creator.finishedAt,
+    creatorName: getCreatorDisplayName(payload),
+    ...(payload.creator ? { creator: payload.creator } : {}),
+    updatedAt: payload.creator?.finishedAt ?? new Date().toISOString(),
   };
   const next: PkStore = {
     ...store,
@@ -388,13 +421,92 @@ export function recordCreatedChallenge(store: PkStore, payload: PkChallengePaylo
   return next;
 }
 
+export function recordCreatorFinished(
+  store: PkStore,
+  payload: PkChallengePayload
+): { store: PkStore; record: PkMatchRecord; resolved: boolean } {
+  const existing = store.matches.find((m) => m.id === payload.id);
+  const creator = payload.creator!;
+  if (existing?.opponent) {
+    const { creatorOutcome } = judgePkMatch(creator, existing.opponent);
+    const prizeId = creatorOutcome === 'win' ? pickVirtualPrize(payload.id).id : undefined;
+    const record: PkMatchRecord = {
+      id: payload.id,
+      role: 'creator',
+      difficulty: payload.difficulty,
+      ...(payload.rankRange ? { rankRange: payload.rankRange } : {}),
+      puzzleIds: payload.puzzleIds,
+      creatorName: creator.name,
+      creator,
+      opponent: existing.opponent,
+      outcome: creatorOutcome,
+      prizeId,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextPending = !store.pendingPopupIds.includes(payload.id)
+      ? [payload.id, ...store.pendingPopupIds]
+      : store.pendingPopupIds;
+    const nextPrizes =
+      prizeId && !store.prizesEarned.includes(payload.id)
+        ? [payload.id, ...store.prizesEarned]
+        : store.prizesEarned;
+    const next: PkStore = {
+      matches: [record, ...store.matches.filter((m) => m.id !== payload.id)].slice(0, MAX_MATCHES),
+      pendingPopupIds: nextPending,
+      prizesEarned: nextPrizes,
+    };
+    savePkStore(next);
+    return { store: next, record, resolved: true };
+  }
+  const record: PkMatchRecord = {
+    id: payload.id,
+    role: 'creator',
+    difficulty: payload.difficulty,
+    ...(payload.rankRange ? { rankRange: payload.rankRange } : {}),
+    puzzleIds: payload.puzzleIds,
+    creatorName: creator.name,
+    creator,
+    updatedAt: creator.finishedAt,
+  };
+  const next: PkStore = {
+    ...store,
+    matches: [record, ...store.matches.filter((m) => m.id !== payload.id)].slice(0, MAX_MATCHES),
+  };
+  savePkStore(next);
+  return { store: next, record, resolved: false };
+}
+
 export function recordResolvedMatch(
   store: PkStore,
   payload: PkResultPayload,
   role: 'creator' | 'opponent',
   queuePopup = true
 ): { store: PkStore; record: PkMatchRecord } {
-  const { creatorOutcome, opponentOutcome } = judgePkMatch(payload.creator, payload.opponent);
+  const existing = store.matches.find((m) => m.id === payload.id);
+  const creatorResult = payload.creator ?? (role === 'creator' ? existing?.creator : undefined);
+  const creatorName = creatorResult?.name ?? getCreatorDisplayName(payload);
+
+  if (!creatorResult) {
+    // One player finished before the other: store pending result without declaring a winner yet.
+    const record: PkMatchRecord = {
+      id: payload.id,
+      role,
+      difficulty: payload.difficulty,
+      ...(payload.rankRange ? { rankRange: payload.rankRange } : {}),
+      puzzleIds: payload.puzzleIds,
+      creatorName,
+      opponent: payload.opponent,
+      updatedAt: new Date().toISOString(),
+    };
+    const next: PkStore = {
+      ...store,
+      matches: [record, ...store.matches.filter((m) => m.id !== payload.id)].slice(0, MAX_MATCHES),
+    };
+    savePkStore(next);
+    return { store: next, record };
+  }
+
+  const { creatorOutcome, opponentOutcome } = judgePkMatch(creatorResult, payload.opponent);
   const outcome = role === 'creator' ? creatorOutcome : opponentOutcome;
   const prizeId = outcome === 'win' ? pickVirtualPrize(payload.id).id : undefined;
   const record: PkMatchRecord = {
@@ -403,7 +515,8 @@ export function recordResolvedMatch(
     difficulty: payload.difficulty,
     ...(payload.rankRange ? { rankRange: payload.rankRange } : {}),
     puzzleIds: payload.puzzleIds,
-    creator: payload.creator,
+    creatorName,
+    creator: creatorResult,
     opponent: payload.opponent,
     outcome,
     prizeId,

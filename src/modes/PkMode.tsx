@@ -16,17 +16,22 @@ import {
   buildEmailUrl,
   buildInviteMessage,
   buildInviteUrl,
+  buildResultMessage,
+  buildResultUrl,
   buildWhatsAppUrl,
   createChallengeId,
   formatDuration,
+  getCreatorDisplayName,
   getPrizeById,
   recordCreatedChallenge,
+  recordCreatorFinished,
   recordResolvedMatch,
   resolvePuzzlesByIds,
   selectPkPuzzleIds,
   type PkChallengePayload,
   type PkDifficulty,
   type PkMatchRecord,
+  type PkResultPayload,
   type PkStore,
 } from '../utils/pkChallenge';
 import { PuzzleRunner } from '../components/PuzzleRunner';
@@ -87,7 +92,7 @@ export const PkMode: React.FC<PkModeProps> = ({
   onWeChatShare,
   onCopyText,
 }) => {
-  const [phase, setPhase] = useState<'hub' | 'invite' | 'playing' | 'share'>(() =>
+  const [phase, setPhase] = useState<'hub' | 'invite' | 'playing' | 'share' | 'sendResult'>(() =>
     incomingInvite ? 'invite' : 'hub'
   );
   const [nickname, setNickname] = useState<string>(getNickname);
@@ -98,6 +103,7 @@ export const PkMode: React.FC<PkModeProps> = ({
   );
   const [activeInvite, setActiveInvite] = useState<PkChallengePayload | null>(incomingInvite);
   const [createdPayload, setCreatedPayload] = useState<PkChallengePayload | null>(null);
+  const [pendingResultPayload, setPendingResultPayload] = useState<PkResultPayload | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>('');
 
   const handleRankRangeChange = useCallback(
@@ -200,7 +206,7 @@ export const PkMode: React.FC<PkModeProps> = ({
     [allPuzzles, clearAdvance, nickname]
   );
 
-  const handleStartNewChallenge = () => {
+  const handleCreateChallenge = () => {
     if (!canStartPk) {
       setErrorMsg(`Only ${filteredPkPool.length} puzzles match this range (need ${count}). Try a wider range.`);
       return;
@@ -210,7 +216,31 @@ export const PkMode: React.FC<PkModeProps> = ({
       setErrorMsg(`Only ${ids.length} puzzles match this range (need ${count}). Try a wider range.`);
       return;
     }
-    startMatch('creator', ids, difficulty, createChallengeId(), rankRange);
+    const cleanName = normalizeNickname(nickname);
+    setNickname(cleanName);
+    rememberNickname(cleanName);
+    const payload: PkChallengePayload = {
+      v: 1,
+      id: createChallengeId(),
+      difficulty,
+      rankRange,
+      puzzleIds: ids,
+      creatorName: cleanName,
+    };
+    onUpdateStore(recordCreatedChallenge(pkStore, payload));
+    setCreatedPayload(payload);
+    setErrorMsg('');
+    setPhase('share');
+  };
+
+  const handlePlayCreatedChallenge = (payload: PkChallengePayload) => {
+    startMatch(
+      'creator',
+      payload.puzzleIds,
+      payload.difficulty,
+      payload.id,
+      payload.rankRange ?? DEFAULT_RANK_RANGE
+    );
   };
 
   const handleAcceptInvite = () => {
@@ -244,27 +274,41 @@ export const PkMode: React.FC<PkModeProps> = ({
         difficulty: matchMeta.difficulty,
         rankRange: matchMeta.rankRange,
         puzzleIds: matchMeta.puzzleIds,
+        creatorName: localResult.name,
         creator: localResult,
       };
-      onUpdateStore(recordCreatedChallenge(pkStore, payload));
+      const { store: nextStore, record, resolved } = recordCreatorFinished(pkStore, payload);
+      onUpdateStore(nextStore);
       setCreatedPayload(payload);
-      setPhase('share');
+      if (resolved) {
+        setPhase('hub');
+        onOpenMatchResult(record);
+      } else {
+        setPhase('share');
+      }
     } else if (activeInvite) {
-      const resultPayload = {
-        v: 1 as const,
+      const creatorName = getCreatorDisplayName(activeInvite);
+      const resultPayload: PkResultPayload = {
+        v: 1,
         id: activeInvite.id,
         difficulty: activeInvite.difficulty,
         rankRange: matchMeta.rankRange,
         puzzleIds: matchMeta.puzzleIds,
-        creator: activeInvite.creator,
+        creatorName,
+        ...(activeInvite.creator ? { creator: activeInvite.creator } : {}),
         opponent: localResult,
       };
       const { store: nextStore, record } = recordResolvedMatch(pkStore, resultPayload, 'opponent', true);
       onUpdateStore(nextStore);
       onClearIncomingInvite();
       setActiveInvite(null);
-      setPhase('hub');
-      onOpenMatchResult(record);
+      if (record.outcome) {
+        setPhase('hub');
+        onOpenMatchResult(record);
+      } else {
+        setPendingResultPayload(resultPayload);
+        setPhase('sendResult');
+      }
     }
   }, [
     activeInvite,
@@ -326,6 +370,7 @@ export const PkMode: React.FC<PkModeProps> = ({
   if (phase === 'invite' && activeInvite) {
     const resolvedCount = resolvePuzzlesByIds(allPuzzles, activeInvite.puzzleIds).length;
     const diffLabel = activeInvite.difficulty === 'mix' ? 'Mixed' : activeInvite.difficulty;
+    const creatorName = getCreatorDisplayName(activeInvite);
     return (
       <section className="mx-auto w-full max-w-lg px-2 py-4" aria-labelledby="pk-invite-title">
         <div className="rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm">
@@ -336,26 +381,32 @@ export const PkMode: React.FC<PkModeProps> = ({
             Async PK Challenge
           </p>
           <h1 id="pk-invite-title" className="mt-1 text-2xl font-extrabold text-stone-900">
-            {activeInvite.creator.name} challenged you!
+            {creatorName} challenged you!
           </h1>
           <p className="mt-2 text-sm text-stone-600">
             Solve the <strong>exact same {resolvedCount} puzzles</strong> ({diffLabel} · {formatRankRange(activeInvite.rankRange)}). Higher score wins; faster time breaks ties.
           </p>
 
-          <div className="mt-4 grid grid-cols-2 gap-2.5">
-            <div className="rounded-xl bg-stone-50 p-3">
-              <div className="text-xs font-medium text-stone-500">Target Score</div>
-              <div className="mt-0.5 text-xl font-extrabold tabular-nums text-stone-900">
-                {activeInvite.creator.solved} / {activeInvite.creator.total}
+          {activeInvite.creator ? (
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <div className="rounded-xl bg-stone-50 p-3">
+                <div className="text-xs font-medium text-stone-500">Target Score</div>
+                <div className="mt-0.5 text-xl font-extrabold tabular-nums text-stone-900">
+                  {activeInvite.creator.solved} / {activeInvite.creator.total}
+                </div>
+              </div>
+              <div className="rounded-xl bg-stone-50 p-3">
+                <div className="text-xs font-medium text-stone-500">Target Time</div>
+                <div className="mt-0.5 font-mono text-xl font-extrabold tabular-nums text-stone-900">
+                  {formatDuration(activeInvite.creator.timeMs)}
+                </div>
               </div>
             </div>
-            <div className="rounded-xl bg-stone-50 p-3">
-              <div className="text-xs font-medium text-stone-500">Target Time</div>
-              <div className="mt-0.5 font-mono text-xl font-extrabold tabular-nums text-stone-900">
-                {formatDuration(activeInvite.creator.timeMs)}
-              </div>
+          ) : (
+            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+              {creatorName} hasn’t finished their turn yet. Play first and send your result link back to reveal the winner!
             </div>
-          </div>
+          )}
 
           <label className="mt-4 block text-left text-sm font-semibold text-stone-700">
             Your Nickname
@@ -399,8 +450,58 @@ export const PkMode: React.FC<PkModeProps> = ({
     );
   }
 
+  if (phase === 'sendResult' && pendingResultPayload) {
+    const resultUrl = buildResultUrl(pendingResultPayload);
+    const resultMessage = buildResultMessage(pendingResultPayload, resultUrl);
+    const creatorName = getCreatorDisplayName(pendingResultPayload);
+    const emailSubject = `${pendingResultPayload.opponent.name} finished your Go PK!`;
+    return (
+      <section className="mx-auto w-full max-w-lg px-2 py-4" aria-labelledby="pk-send-result-title">
+        <div className="animate-subtle-pop rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-sm">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
+            <Share2 className="h-7 w-7" />
+          </div>
+          <h1 id="pk-send-result-title" className="text-2xl font-extrabold text-stone-900">
+            Your Turn Complete!
+          </h1>
+          <p className="mt-1 text-sm text-stone-600">
+            You solved <strong>{pendingResultPayload.opponent.solved}/{pendingResultPayload.opponent.total}</strong> in{' '}
+            <strong className="font-mono">{formatDuration(pendingResultPayload.opponent.timeMs)}</strong>
+          </p>
+          <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            Send this result link back to <strong>{creatorName}</strong>. Once they finish their turn, you’ll both know the winner &amp; virtual prize!
+          </p>
+          <div className="mt-4 grid grid-cols-2 gap-2.5">
+            <a href={buildWhatsAppUrl(resultMessage)} target="_blank" rel="noopener noreferrer"
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3 text-sm font-bold text-white hover:bg-emerald-700">
+              <MessageCircle className="h-4 w-4" /> WhatsApp
+            </a>
+            <a href={buildEmailUrl(emailSubject, resultMessage)}
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-sky-600 px-3 text-sm font-bold text-white hover:bg-sky-700">
+              <Mail className="h-4 w-4" /> Email
+            </a>
+            <button type="button" onClick={() => onWeChatShare(resultMessage)}
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-green-700 px-3 text-sm font-bold text-white hover:bg-green-800">
+              <Check className="h-4 w-4" /> WeChat
+            </button>
+            <button type="button" onClick={() => onCopyText(resultUrl, 'Result link copied!')}
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-3 text-sm font-bold text-stone-800 hover:bg-stone-50">
+              <Copy className="h-4 w-4" /> Copy Link
+            </button>
+          </div>
+          <button type="button" onClick={() => { setPendingResultPayload(null); setPhase('hub'); }}
+            className="mt-5 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-stone-300 bg-stone-50 px-4 text-sm font-semibold text-stone-800 hover:bg-stone-100">
+            Back to PK Hub
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   if (phase === 'share' && createdPayload) {
-    const emailSubject = `${createdPayload.creator.name} challenged you to a Go PK!`;
+    const creatorName = getCreatorDisplayName(createdPayload);
+    const diffLabel = createdPayload.difficulty === 'mix' ? 'Mixed' : createdPayload.difficulty;
+    const emailSubject = `${creatorName} challenged you to a Go PK!`;
     return (
       <section className="mx-auto w-full max-w-lg px-2 py-4" aria-labelledby="pk-share-title">
         <div className="animate-subtle-pop rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-sm">
@@ -408,15 +509,29 @@ export const PkMode: React.FC<PkModeProps> = ({
             <Share2 className="h-7 w-7" />
           </div>
           <h1 id="pk-share-title" className="text-2xl font-extrabold text-stone-900">
-            Challenge Ready!
+            Challenge Created!
           </h1>
           <p className="mt-1 text-sm text-stone-600">
-            Your run: <strong>{createdPayload.creator.solved}/{createdPayload.creator.total}</strong> in{' '}
-            <strong className="font-mono">{formatDuration(createdPayload.creator.timeMs)}</strong>
+            {createdPayload.puzzleIds.length} puzzles · {diffLabel} · {formatRankRange(createdPayload.rankRange)}
           </p>
+          {createdPayload.creator ? (
+            <p className="mt-1 text-sm font-semibold text-stone-800">
+              Your run: <strong>{createdPayload.creator.solved}/{createdPayload.creator.total}</strong> in{' '}
+              <strong className="font-mono">{formatDuration(createdPayload.creator.timeMs)}</strong>
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={() => handlePlayCreatedChallenge(createdPayload)}
+              className="mt-4 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-6 text-base font-bold text-white hover:bg-stone-800"
+            >
+              <Play className="h-5 w-5" />
+              Play My Turn Now
+            </button>
+          )}
 
           <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            Send this link via WhatsApp, Email, or WeChat. Your friend plays the exact same puzzles — when they send their result link back, open it to see your <strong>prize popup or rematch</strong> (zero backend).
+            Share this invite via WhatsApp, Email, or WeChat now — you and your friend play the exact same puzzles anytime. When they send their result link back, open it to see your <strong>prize popup or rematch</strong>!
           </p>
 
           <div className="mt-4 grid grid-cols-2 gap-2.5">
@@ -631,12 +746,12 @@ export const PkMode: React.FC<PkModeProps> = ({
 
         <button
           type="button"
-          onClick={handleStartNewChallenge}
+          onClick={handleCreateChallenge}
           disabled={!canStartPk}
           className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-6 text-base font-bold text-white hover:bg-stone-800 disabled:opacity-45"
         >
           <Swords className="h-5 w-5" />
-          Start &amp; Create Invite
+          Create Challenge &amp; Invite
         </button>
       </div>
 
@@ -647,15 +762,30 @@ export const PkMode: React.FC<PkModeProps> = ({
           <ul className="mt-3 space-y-2">
             {pkStore.matches.map((m) => {
               const prize = m.outcome === 'win' ? getPrizeById(m.prizeId) : null;
-              const isWaiting = !m.opponent;
+              const isResolved = Boolean(m.outcome && m.creator && m.opponent);
+              const needsCreatorPlay = m.role === 'creator' && !m.creator;
+              const creatorName = getCreatorDisplayName(m);
               const shareInvitePayload: PkChallengePayload = {
                 v: 1,
                 id: m.id,
                 difficulty: m.difficulty,
                 ...(m.rankRange ? { rankRange: m.rankRange } : {}),
                 puzzleIds: m.puzzleIds,
-                creator: m.creator,
+                creatorName,
+                ...(m.creator ? { creator: m.creator } : {}),
               };
+              const sendBackPayload: PkResultPayload | null =
+                m.role === 'opponent' && m.opponent && !m.creator
+                  ? {
+                      v: 1,
+                      id: m.id,
+                      difficulty: m.difficulty,
+                      ...(m.rankRange ? { rankRange: m.rankRange } : {}),
+                      puzzleIds: m.puzzleIds,
+                      creatorName,
+                      opponent: m.opponent,
+                    }
+                  : null;
               return (
                 <li
                   key={m.id}
@@ -665,43 +795,77 @@ export const PkMode: React.FC<PkModeProps> = ({
                     <div className="flex items-center gap-1.5 text-sm font-bold text-stone-900">
                       {prize && <span aria-hidden="true">{prize.symbol}</span>}
                       <span className="truncate">
-                        {isWaiting
-                          ? `Waiting for friend (${m.creator.solved}/${m.creator.total})`
-                          : `${m.creator.name} vs ${m.opponent?.name}`}
+                        {isResolved
+                          ? `${creatorName} vs ${m.opponent?.name}`
+                          : needsCreatorPlay && m.opponent
+                          ? `${m.opponent.name} finished — your turn!`
+                          : needsCreatorPlay
+                          ? `Invite ready (${m.puzzleIds.length} puzzles)`
+                          : sendBackPayload
+                          ? `Waiting for ${creatorName}`
+                          : `Waiting for friend (${m.creator?.solved}/${m.creator?.total})`}
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-stone-600">
-                      {m.difficulty === 'mix' ? 'Mixed' : m.difficulty} · {formatRankRange(m.rankRange)} · {m.puzzleIds.length} puzzles ·{' '}
-                      {isWaiting
-                        ? formatDuration(m.creator.timeMs)
-                        : m.outcome === 'win'
-                        ? `Won (${prize?.name})`
-                        : m.outcome === 'loss'
-                        ? 'Lost'
-                        : 'Draw'}
+                      {m.difficulty === 'mix' ? 'Mixed' : m.difficulty} · {formatRankRange(m.rankRange)} · {m.puzzleIds.length} puzzles
+                      {isResolved
+                        ? m.outcome === 'win'
+                          ? ` · Won (${prize?.name})`
+                          : m.outcome === 'loss'
+                          ? ' · Lost'
+                          : ' · Draw'
+                        : m.creator
+                        ? ` · ${formatDuration(m.creator.timeMs)}`
+                        : m.opponent
+                        ? ` · Opponent: ${m.opponent.solved}/${m.opponent.total}`
+                        : ' · Not played yet'}
                     </p>
                   </div>
-                  {isWaiting ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCreatedPayload(shareInvitePayload);
-                        setPhase('share');
-                      }}
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 text-xs font-bold text-stone-800 hover:bg-stone-100"
-                    >
-                      <Share2 className="h-3.5 w-3.5" />
-                      Invite
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onOpenMatchResult(m)}
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl bg-stone-900 px-3 text-xs font-bold text-white hover:bg-stone-800"
-                    >
-                      View
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {needsCreatorPlay && (
+                      <button
+                        type="button"
+                        onClick={() => handlePlayCreatedChallenge(shareInvitePayload)}
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl bg-stone-900 px-3 text-xs font-bold text-white hover:bg-stone-800"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        Play
+                      </button>
+                    )}
+                    {sendBackPayload ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingResultPayload(sendBackPayload);
+                          setPhase('sendResult');
+                        }}
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 text-xs font-bold text-stone-800 hover:bg-stone-100"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        Send Result
+                      </button>
+                    ) : isResolved ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenMatchResult(m)}
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl bg-stone-900 px-3 text-xs font-bold text-white hover:bg-stone-800"
+                      >
+                        View
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCreatedPayload(shareInvitePayload);
+                          setPhase('share');
+                        }}
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 text-xs font-bold text-stone-800 hover:bg-stone-100"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        Invite
+                      </button>
+                    )}
+                  </div>
                 </li>
               );
             })}

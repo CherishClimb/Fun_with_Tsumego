@@ -155,7 +155,11 @@ export default function App() {
       } else {
         setPkStore((prev) => {
           const { store: next, record } = recordResolvedMatch(prev, parsed.payload, 'creator', true);
-          setActivePopupMatch(record);
+          if (record.outcome && record.creator && record.opponent) {
+            setActivePopupMatch(record);
+          } else {
+            setShareToast(`${parsed.payload.opponent.name} finished! Play your turn to reveal the winner.`);
+          }
           return next;
         });
         setMode('pk');
