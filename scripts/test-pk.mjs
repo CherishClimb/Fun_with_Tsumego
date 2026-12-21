@@ -199,4 +199,24 @@ const forfeitParsed = pk.parseChallengeFromLocation(forfeitUrl.slice(forfeitUrl.
 assert.equal(forfeitParsed?.payload.timeLimitSec, 300);
 assert.equal(forfeitParsed?.payload.creator?.gaveUp, true);
 
-console.log('PK challenge round-trip, create-before-play, time controls, points, forfeit, judging, share URLs, and popup persistence checks passed.');
+// 9. Delete / clear PK matches preserves earned trophies and clears pending popups
+const storeWithTwo = pk.recordCreatedChallenge(creatorDone.store, {
+  ...unplayedInvite,
+  id: 'create-second-2',
+});
+assert.equal(storeWithTwo.matches.length, 2);
+const afterDeleteOne = pk.deletePkMatch(storeWithTwo, 'create-first-1');
+assert.deepEqual(
+  afterDeleteOne.matches.map((m) => m.id),
+  ['create-second-2']
+);
+assert.deepEqual(afterDeleteOne.pendingPopupIds, []);
+assert.deepEqual(afterDeleteOne.prizesEarned, ['create-first-1']);
+assert.equal(pk.getTrophyStats(afterDeleteOne).totalTrophies, 1);
+
+const afterClearAll = pk.clearPkMatches(storeWithTwo);
+assert.deepEqual(afterClearAll.matches, []);
+assert.deepEqual(afterClearAll.pendingPopupIds, []);
+assert.deepEqual(afterClearAll.prizesEarned, ['create-first-1']);
+
+console.log('PK challenge round-trip, create-before-play, time controls, points, forfeit, delete/clear, judging, share URLs, and popup persistence checks passed.');

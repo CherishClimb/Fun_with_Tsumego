@@ -10,6 +10,7 @@ import {
   Share2,
   Swords,
   Timer,
+  Trash2,
   Trophy,
 } from 'lucide-react';
 import type { Difficulty, Puzzle } from '../utils/types';
@@ -23,8 +24,10 @@ import {
   buildResultShortText,
   buildResultUrl,
   buildWhatsAppUrl,
+  clearPkMatches,
   createChallengeId,
   DEFAULT_PK_TIME_SEC,
+  deletePkMatch,
   formatDuration,
   formatTimeLimitLabel,
   getCreatorDisplayName,
@@ -1024,7 +1027,23 @@ export const PkMode: React.FC<PkModeProps> = ({
       {/* Recent PK Matches */}
       {pkStore.matches.length > 0 && (
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-          <h2 className="text-sm font-bold text-stone-900">Your PK Matches (local only)</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-stone-900">Your PK Matches (local only)</h2>
+            {pkStore.matches.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('Clear all PK matches from this list? Earned trophies are kept.')) {
+                    onUpdateStore(clearPkMatches(pkStore));
+                  }
+                }}
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-stone-500 hover:bg-red-50 hover:text-red-700"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Clear all
+              </button>
+            )}
+          </div>
           <ul className="mt-3 space-y-2">
             {pkStore.matches.map((m) => {
               const prize = m.outcome === 'win' ? getPrizeById(m.prizeId) : null;
@@ -1073,7 +1092,9 @@ export const PkMode: React.FC<PkModeProps> = ({
                           ? `Waiting for ${creatorName}`
                           : m.creator?.gaveUp
                           ? 'Waiting for friend (Gave up)'
-                          : `Waiting for friend (${getPlayerPoints(m.creator!)} pts · ${m.creator?.solved}/${m.creator?.total})`}
+                          : m.creator
+                          ? `Waiting for friend (${getPlayerPoints(m.creator)} pts · ${m.creator.solved}/${m.creator.total})`
+                          : 'Waiting for friend'}
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-stone-600">
@@ -1139,6 +1160,19 @@ export const PkMode: React.FC<PkModeProps> = ({
                         Invite
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm('Delete this match from your list? Earned trophies are kept.')) {
+                          onUpdateStore(deletePkMatch(pkStore, m.id));
+                        }
+                      }}
+                      aria-label="Delete match"
+                      title="Delete match"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   </div>
                 </li>
               );

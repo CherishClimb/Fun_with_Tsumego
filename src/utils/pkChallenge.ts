@@ -822,3 +822,23 @@ export function dismissPendingPopup(store: PkStore, matchId: string): PkStore {
   savePkStore(next);
   return next;
 }
+
+export function deletePkMatch(store: PkStore, matchId: string): PkStore {
+  const next: PkStore = {
+    ...store,
+    matches: store.matches.filter((m) => m.id !== matchId),
+    pendingPopupIds: store.pendingPopupIds.filter((id) => id !== matchId),
+  };
+  savePkStore(next);
+  return next;
+}
+
+export function clearPkMatches(store: PkStore): PkStore {
+  const next: PkStore = {
+    ...store,
+    matches: [],
+    pendingPopupIds: [],
+  };
+  savePkStore(next);
+  return next;
+}
