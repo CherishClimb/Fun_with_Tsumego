@@ -25,6 +25,7 @@ import {
   formatDuration,
   getCreatorDisplayName,
   getPrizeById,
+  getTrophyStats,
   isLocalShareHost,
   PRODUCTION_SHARE_URL,
   recordCreatedChallenge,
@@ -111,6 +112,7 @@ export const PkMode: React.FC<PkModeProps> = ({
   const [useLiveShareUrl, setUseLiveShareUrl] = useState<boolean>(() => isLocalShareHost());
   const [errorMsg, setErrorMsg] = useState<string>('');
   const runningLocally = useMemo(() => isLocalShareHost(), []);
+  const trophyStats = useMemo(() => getTrophyStats(pkStore), [pkStore]);
 
   const handleRankRangeChange = useCallback(
     (next: RankRange) => {
@@ -709,13 +711,18 @@ export const PkMode: React.FC<PkModeProps> = ({
             </p>
           </div>
           <div className="shrink-0 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-center">
-            <div className="flex items-center gap-1 text-xs font-bold text-amber-900">
+            <div className="flex items-center justify-center gap-1 text-sm font-extrabold text-amber-900">
               <Trophy className="h-3.5 w-3.5" />
-              {pkStore.prizesEarned.length}
+              {trophyStats.totalTrophies}
             </div>
             <div className="text-[10px] font-semibold text-amber-800">
-              {pkStore.prizesEarned.length === 1 ? 'Prize' : 'Prizes'}
+              {trophyStats.totalTrophies === 1 ? 'Trophy' : 'Trophies'}
             </div>
+            {(trophyStats.wins > 0 || trophyStats.losses > 0 || trophyStats.draws > 0) && (
+              <div className="mt-0.5 text-[10px] tabular-nums text-stone-600">
+                {trophyStats.wins}W·{trophyStats.losses}L·{trophyStats.draws}D
+              </div>
+            )}
           </div>
         </div>
 

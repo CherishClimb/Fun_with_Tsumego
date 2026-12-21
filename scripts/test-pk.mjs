@@ -152,5 +152,12 @@ const creatorDone = pk.recordCreatorFinished(arrivedEarly.store, {
 assert.equal(creatorDone.resolved, true);
 assert.equal(creatorDone.record.outcome, 'win');
 assert.deepEqual(creatorDone.store.pendingPopupIds, ['create-first-1']);
+assert.deepEqual(pk.getTrophyStats(creatorDone.store), {
+  totalTrophies: 1,
+  wins: 1,
+  losses: 0,
+  draws: 0,
+  uniquePrizes: 1,
+});
 
 console.log('PK challenge round-trip, create-before-play, malformed hash, judging, share URLs, and popup persistence checks passed.');

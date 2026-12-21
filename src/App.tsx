@@ -716,6 +716,7 @@ export default function App() {
       />
       <PkResultModal
         record={activePopupMatch}
+        totalTrophies={pkStore.prizesEarned.length}
         onClose={handleCloseResultModal}
         onPkAgain={handlePkAgain}
         onWeChatShare={handleWeChatShare}

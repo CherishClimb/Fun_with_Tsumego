@@ -687,6 +687,38 @@ export function recordResolvedMatch(
   return { store: next, record };
 }
 
+export interface PkTrophyStats {
+  totalTrophies: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  uniquePrizes: number;
+}
+
+export function getTrophyStats(store: PkStore): PkTrophyStats {
+  let wins = 0;
+  let losses = 0;
+  let draws = 0;
+  const prizeSet = new Set<string>();
+  for (const m of store.matches) {
+    if (m.outcome === 'win') {
+      wins += 1;
+      if (m.prizeId) prizeSet.add(m.prizeId);
+    } else if (m.outcome === 'loss') {
+      losses += 1;
+    } else if (m.outcome === 'draw') {
+      draws += 1;
+    }
+  }
+  return {
+    totalTrophies: store.prizesEarned.length,
+    wins,
+    losses,
+    draws,
+    uniquePrizes: prizeSet.size,
+  };
+}
+
 export function dismissPendingPopup(store: PkStore, matchId: string): PkStore {
   const next: PkStore = {
     ...store,
