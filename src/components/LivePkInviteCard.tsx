@@ -59,7 +59,6 @@ export const LivePkInviteCard: React.FC<LivePkInviteCardProps> = ({
   }, [challenge.expiresAt, challenge.id, challenge.status, expired, onExpired]);
 
   const timeMinutes = `${Math.round(challenge.timeLimitSec / 60)} min`;
-  const rangeDisplay = challenge.rankRange.replace(/[–-]/g, ' – ');
   const lowExpiry = remainingMs <= 30_000;
   const alreadyTaken = challenge.status === 'accepted' || challenge.status === 'completed';
 
@@ -87,8 +86,10 @@ export const LivePkInviteCard: React.FC<LivePkInviteCardProps> = ({
         {/* Crisp essentials-only grid */}
         <dl className="mt-4 divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-stone-50/80 text-sm">
           <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-            <dt className="text-xs font-semibold uppercase tracking-wide text-stone-500">Rank range</dt>
-            <dd className="font-bold text-stone-900">{rangeDisplay}</dd>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-stone-500">Difficulty</dt>
+            <dd className="font-bold capitalize text-stone-900">
+              {challenge.difficulty === 'mix' ? 'Mixed (Easy–Hard)' : challenge.difficulty}
+            </dd>
           </div>
           <div className="flex items-center justify-between gap-3 px-4 py-2.5">
             <dt className="text-xs font-semibold uppercase tracking-wide text-stone-500">Puzzles</dt>
@@ -226,7 +227,8 @@ export const LivePkWaitingCard: React.FC<LivePkWaitingCardProps> = ({
 
   const inviteUrl = buildLiveChallengeInviteUrl(challenge.id, shareBaseUrl);
   const timeMin = `${Math.round(challenge.timeLimitSec / 60)} min`;
-  const shortText = `${challenge.creatorName} invited you to a live PK match! (${challenge.rankRange} · ${challenge.puzzleCount} puzzles · ${timeMin}) Click the link within 3 min:`;
+  const diffLabel = challenge.difficulty === 'mix' ? 'Mixed' : challenge.difficulty;
+  const shortText = `${challenge.creatorName} invited you to a live PK match! (${diffLabel} · ${challenge.puzzleCount} puzzles · ${timeMin}) Click the link within 3 min:`;
   const fullMessage = `${shortText}\n${inviteUrl}`;
   const emailSubject = `${challenge.creatorName} invited you to PK tsumego!`;
   const accepted = challenge.status === 'accepted';
@@ -261,7 +263,7 @@ export const LivePkWaitingCard: React.FC<LivePkWaitingCardProps> = ({
             : 'Waiting for Friend…'}
         </h1>
         <p className="mt-1 text-xs text-stone-600">
-          {challenge.rankRange} · {challenge.puzzleCount} puzzles · {timeMin}
+          {challenge.difficulty === 'mix' ? 'Mixed' : challenge.difficulty} · {challenge.puzzleCount} puzzles · {timeMin}
         </p>
 
         {/* Status / live countdown banner */}

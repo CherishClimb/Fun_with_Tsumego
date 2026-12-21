@@ -53,13 +53,11 @@ import {
   type PkTimeLimitSec,
 } from '../utils/pkChallenge';
 import { PuzzleRunner } from '../components/PuzzleRunner';
-import { RankRangeSelector } from '../components/RankRangeSelector';
 import { DEFAULT_PACK_ID } from '../utils/packScope';
 import {
   DEFAULT_RANK_RANGE,
   filterPuzzlesByRankRange,
   formatRankRange,
-  loadSavedRankRange,
   saveRankRange,
   type RankRange,
 } from '../utils/rankScale';
@@ -146,7 +144,7 @@ export const PkMode: React.FC<PkModeProps> = ({
   const [count, setCount] = useState<number>(prefillConfig?.count ?? 5);
   const [timeLimitSec, setTimeLimitSec] = useState<PkTimeLimitSec>(() => loadSavedPkTimeLimit());
   const [rankRange, setRankRange] = useState<RankRange>(
-    () => prefillConfig?.rankRange ?? loadSavedRankRange('pk', packId)
+    () => prefillConfig?.rankRange ?? DEFAULT_RANK_RANGE
   );
   const [activeInvite, setActiveInvite] = useState<PkChallengePayload | null>(incomingInvite);
   const [createdPayload, setCreatedPayload] = useState<PkChallengePayload | null>(null);
@@ -160,14 +158,6 @@ export const PkMode: React.FC<PkModeProps> = ({
     setTimeLimitSec(sec);
     savePkTimeLimit(sec);
   }, []);
-
-  const handleRankRangeChange = useCallback(
-    (next: RankRange) => {
-      setRankRange(next);
-      saveRankRange('pk', next, packId);
-    },
-    [packId]
-  );
 
   const filteredPkPool = useMemo(() => {
     const base = difficulty === 'mix' ? allPuzzles : byDifficulty[difficulty];
@@ -1280,13 +1270,9 @@ export const PkMode: React.FC<PkModeProps> = ({
           </div>
         </div>
 
-        <RankRangeSelector
-          value={rankRange}
-          onChange={handleRankRangeChange}
-          availableCount={filteredPkPool.length}
-          minRequired={count}
-          label="Rank Range (AI est.)"
-        />
+        <p className="mt-2.5 text-center text-xs text-stone-500">
+          {filteredPkPool.length} puzzles available in this difficulty
+        </p>
 
         <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50/80 px-3 py-2 text-left text-xs leading-relaxed text-stone-700">
           <span className="font-bold text-stone-900">How to Win: </span>

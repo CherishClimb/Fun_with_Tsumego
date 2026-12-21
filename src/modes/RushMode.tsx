@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Flame, Heart, Play, RotateCcw, Timer, Trophy, Zap } from 'lucide-react';
 import type { Difficulty, Puzzle, StoredProgress } from '../utils/types';
 import { PuzzleRunner } from '../components/PuzzleRunner';
-import { RankRangeSelector } from '../components/RankRangeSelector';
 import { getNickname, normalizeNickname, rememberNickname, runPoints, saveRun } from '../utils/hallOfFame';
 import {
   DEFAULT_RANK_RANGE,
@@ -10,8 +9,6 @@ import {
   formatRankRange,
   groupByDifficulty,
   isLeaderboardEligibleRange,
-  loadSavedRankRange,
-  saveRankRange,
   type RankRange,
 } from '../utils/rankScale';
 
@@ -73,19 +70,11 @@ export const RushMode: React.FC<RushModeProps> = ({
   const [solvedCount, setSolvedCount] = useState(0);
   const [nickname, setNickname] = useState(getNickname);
   const [saveNotice, setSaveNotice] = useState('');
-  const [rankRange, setRankRange] = useState<RankRange>(() => loadSavedRankRange('rush', packId));
+  const [rankRange] = useState<RankRange>(DEFAULT_RANK_RANGE);
   const runRangeRef = useRef<RankRange>(DEFAULT_RANK_RANGE);
   const runRef = useRef({ id: '', nickname: '', score: 0, solvedCount: 0, attemptedCount: 0, hardSolved: 0, streakBest: 0 });
   const finishedRef = useRef(true);
   const attemptedRoundRef = useRef(-1);
-
-  const handleRankRangeChange = useCallback(
-    (next: RankRange) => {
-      setRankRange(next);
-      saveRankRange('rush', next, packId);
-    },
-    [packId]
-  );
 
   const filteredPuzzles = useMemo(
     () => filterPuzzlesByRankRange(allPuzzles, rankRange),
@@ -349,13 +338,6 @@ export const RushMode: React.FC<RushModeProps> = ({
           </div>
 
           {nicknameInput}
-          <RankRangeSelector
-            value={rankRange}
-            onChange={handleRankRangeChange}
-            availableCount={filteredPuzzles.length}
-            minRequired={RUSH_MIN_PUZZLES}
-            showFairnessNote
-          />
           <p className="mt-2 text-xs text-stone-600">Points: Easy 1 · Intermediate 3 · Hard 5. +1 every 5 consecutive first-try solves.</p>
           <button
             type="button"
@@ -413,13 +395,6 @@ export const RushMode: React.FC<RushModeProps> = ({
           <p role="status" className="mt-4 text-sm text-stone-600">{saveNotice}</p>
           <p className="mt-2 text-sm text-stone-600">{solvedCount}/{runRef.current.attemptedCount} solved · {Math.round((runRef.current.attemptedCount ? solvedCount / runRef.current.attemptedCount : 0) * 100)}% accuracy</p>
           {nicknameInput}
-          <RankRangeSelector
-            value={rankRange}
-            onChange={handleRankRangeChange}
-            availableCount={filteredPuzzles.length}
-            minRequired={RUSH_MIN_PUZZLES}
-            showFairnessNote
-          />
           <button
             type="button"
             onClick={startRun}

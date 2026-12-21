@@ -19,25 +19,25 @@ export interface FirebaseServices {
 
 const LOCAL_PLAYER_ID_KEY = 'fun_with_tsumego_player_id_v1';
 
-function readEnv(key: string): string {
+// Static `import.meta.env.VITE_*` references are required so Vite substitutes them at build time.
+function safeEnv(read: () => string | undefined): string {
   try {
-    const meta = import.meta as unknown as { env?: Record<string, string | undefined> };
-    return meta.env?.[key]?.trim() ?? '';
+    return (read() ?? '').trim();
   } catch {
     return '';
   }
 }
 
 export function getFirebaseConfig(): FirebaseEnvConfig | null {
-  const apiKey = readEnv('VITE_FIREBASE_API_KEY');
-  const authDomain = readEnv('VITE_FIREBASE_AUTH_DOMAIN');
-  const projectId = readEnv('VITE_FIREBASE_PROJECT_ID');
-  const appId = readEnv('VITE_FIREBASE_APP_ID');
+  const apiKey = safeEnv(() => import.meta.env.VITE_FIREBASE_API_KEY);
+  const authDomain = safeEnv(() => import.meta.env.VITE_FIREBASE_AUTH_DOMAIN);
+  const projectId = safeEnv(() => import.meta.env.VITE_FIREBASE_PROJECT_ID);
+  const appId = safeEnv(() => import.meta.env.VITE_FIREBASE_APP_ID);
   if (!apiKey || !authDomain || !projectId || !appId) {
     return null;
   }
-  const storageBucket = readEnv('VITE_FIREBASE_STORAGE_BUCKET');
-  const messagingSenderId = readEnv('VITE_FIREBASE_MESSAGING_SENDER_ID');
+  const storageBucket = safeEnv(() => import.meta.env.VITE_FIREBASE_STORAGE_BUCKET);
+  const messagingSenderId = safeEnv(() => import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID);
   return {
     apiKey,
     authDomain,
