@@ -35,12 +35,14 @@ const invite = {
   v: 1,
   id: 'match-abc123',
   difficulty: 'easy',
+  timeLimitSec: 180,
   puzzleIds: ['easy-ggg-easy-01', 'easy-ggg-easy-02', 'easy-ggg-easy-03'],
   creatorName: '围棋高手',
   creator: {
     name: '围棋高手',
     solved: 2,
     total: 3,
+    points: 2,
     timeMs: 45200,
     finishedAt: '2026-12-20T22:00:00.000Z',
   },
@@ -62,6 +64,7 @@ const resultPayload = {
     name: 'Alex',
     solved: 3,
     total: 3,
+    points: 3,
     timeMs: 60000,
     finishedAt: '2026-12-20T22:10:00.000Z',
   },
@@ -160,4 +163,40 @@ assert.deepEqual(pk.getTrophyStats(creatorDone.store), {
   uniquePrizes: 1,
 });
 
-console.log('PK challenge round-trip, create-before-play, malformed hash, judging, share URLs, and popup persistence checks passed.');
+// 8. Time control (Lightning 60s / Fast 180s / Thinker 300s), weighted points, and Give Up forfeit
+const timedInvite = {
+  v: 1,
+  id: 'timed-1',
+  difficulty: 'mix',
+  timeLimitSec: 60,
+  puzzleIds: ['easy-ggg-easy-01', 'hard-ggg-hard-01'],
+  creatorName: 'Mei',
+  creator: { name: 'Mei', solved: 1, total: 2, points: 5, timeMs: 30000, finishedAt: '2026-12-21T09:00:00.000Z' },
+};
+const timedUrl = pk.buildInviteUrl(timedInvite, 'https://tsumegochallenge.curigrove.com/');
+const timedParsed = pk.parseChallengeFromLocation(timedUrl.slice(timedUrl.indexOf('?')), '');
+assert.equal(timedParsed?.payload.timeLimitSec, 60);
+assert.equal(timedParsed?.payload.creator?.points, 5);
+assert.match(pk.buildInviteMessage(timedInvite, timedUrl), /Lightning \(1 min\)/);
+assert.match(pk.buildInviteMessage(timedInvite, timedUrl), /5 pts/);
+
+// Higher points beats more easy solves
+const opponentEasy = { name: 'Ken', solved: 2, total: 2, points: 2, timeMs: 10000, finishedAt: '2026-12-21T09:05:00.000Z' };
+assert.deepEqual(pk.judgePkMatch(timedInvite.creator, opponentEasy), {
+  creatorOutcome: 'win',
+  opponentOutcome: 'loss',
+});
+
+// Forfeit (gaveUp) loses automatically regardless of points
+const gaveUpResult = { name: 'Mei', solved: 2, total: 2, points: 10, gaveUp: true, timeMs: 15000, finishedAt: '2026-12-21T09:05:00.000Z' };
+const stayedResult = { name: 'Ken', solved: 0, total: 2, points: 0, timeMs: 60000, finishedAt: '2026-12-21T09:06:00.000Z' };
+assert.deepEqual(pk.judgePkMatch(gaveUpResult, stayedResult), {
+  creatorOutcome: 'loss',
+  opponentOutcome: 'win',
+});
+const forfeitUrl = pk.buildResultUrl({ ...timedInvite, timeLimitSec: 300, creator: gaveUpResult, opponent: stayedResult }, 'https://tsumegochallenge.curigrove.com/');
+const forfeitParsed = pk.parseChallengeFromLocation(forfeitUrl.slice(forfeitUrl.indexOf('?')), '');
+assert.equal(forfeitParsed?.payload.timeLimitSec, 300);
+assert.equal(forfeitParsed?.payload.creator?.gaveUp, true);
+
+console.log('PK challenge round-trip, create-before-play, time controls, points, forfeit, judging, share URLs, and popup persistence checks passed.');

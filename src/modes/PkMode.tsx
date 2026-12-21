@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  Flag,
   Mail,
   MessageCircle,
   Play,
@@ -12,7 +13,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import type { Difficulty, Puzzle } from '../utils/types';
-import { getNickname, normalizeNickname, rememberNickname } from '../utils/hallOfFame';
+import { getNickname, normalizeNickname, rememberNickname, runPoints } from '../utils/hallOfFame';
 import {
   buildEmailUrl,
   buildInviteMessage,
@@ -23,22 +24,30 @@ import {
   buildResultUrl,
   buildWhatsAppUrl,
   createChallengeId,
+  DEFAULT_PK_TIME_SEC,
   formatDuration,
+  formatTimeLimitLabel,
   getCreatorDisplayName,
+  getPlayerPoints,
   getPrizeById,
   getTrophyStats,
   isLocalShareHost,
+  loadSavedPkTimeLimit,
+  PK_RULES_SHORT,
+  PK_TIME_PRESETS,
   PRODUCTION_SHARE_URL,
   recordCreatedChallenge,
   recordCreatorFinished,
   recordResolvedMatch,
   resolvePuzzlesByIds,
+  savePkTimeLimit,
   selectPkPuzzleIds,
   type PkChallengePayload,
   type PkDifficulty,
   type PkMatchRecord,
   type PkResultPayload,
   type PkStore,
+  type PkTimeLimitSec,
 } from '../utils/pkChallenge';
 import { PuzzleRunner } from '../components/PuzzleRunner';
 import { RankRangeSelector } from '../components/RankRangeSelector';
@@ -61,7 +70,12 @@ interface PkModeProps {
   incomingInvite: PkChallengePayload | null;
   onClearIncomingInvite: () => void;
   onOpenMatchResult: (record: PkMatchRecord) => void;
-  prefillConfig?: { difficulty: PkDifficulty; count: number; rankRange?: RankRange } | null;
+  prefillConfig?: {
+    difficulty: PkDifficulty;
+    count: number;
+    rankRange?: RankRange;
+    timeLimitSec?: number;
+  } | null;
   onClearPrefill?: () => void;
   soundEnabled: boolean;
   showCoords: boolean;
@@ -104,6 +118,7 @@ export const PkMode: React.FC<PkModeProps> = ({
   const [nickname, setNickname] = useState<string>(getNickname);
   const [difficulty, setDifficulty] = useState<PkDifficulty>(prefillConfig?.difficulty ?? 'mix');
   const [count, setCount] = useState<number>(prefillConfig?.count ?? 5);
+  const [timeLimitSec, setTimeLimitSec] = useState<PkTimeLimitSec>(() => loadSavedPkTimeLimit());
   const [rankRange, setRankRange] = useState<RankRange>(
     () => prefillConfig?.rankRange ?? loadSavedRankRange('pk', packId)
   );
@@ -114,6 +129,11 @@ export const PkMode: React.FC<PkModeProps> = ({
   const [errorMsg, setErrorMsg] = useState<string>('');
   const runningLocally = useMemo(() => isLocalShareHost(), []);
   const trophyStats = useMemo(() => getTrophyStats(pkStore), [pkStore]);
+
+  const handleTimeLimitChange = useCallback((sec: PkTimeLimitSec) => {
+    setTimeLimitSec(sec);
+    savePkTimeLimit(sec);
+  }, []);
 
   const handleRankRangeChange = useCallback(
     (next: RankRange) => {
@@ -133,18 +153,23 @@ export const PkMode: React.FC<PkModeProps> = ({
   const [matchPuzzles, setMatchPuzzles] = useState<Puzzle[]>([]);
   const [puzzleIdx, setPuzzleIdx] = useState<number>(0);
   const [solvedCount, setSolvedCount] = useState<number>(0);
+  const [points, setPoints] = useState<number>(0);
+  const [streak, setStreak] = useState<number>(0);
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   const [matchRole, setMatchRole] = useState<'creator' | 'opponent'>('creator');
   const [matchMeta, setMatchMeta] = useState<{
     id: string;
     difficulty: PkDifficulty;
     rankRange: RankRange;
+    timeLimitSec: number;
     puzzleIds: string[];
     name: string;
   } | null>(null);
 
   const startedAtRef = useRef<number>(0);
   const solvedRef = useRef<number>(0);
+  const pointsRef = useRef<number>(0);
+  const streakRef = useRef<number>(0);
   const finishedRef = useRef<boolean>(false);
   const advanceTimerRef = useRef<number | null>(null);
 
@@ -172,6 +197,14 @@ export const PkMode: React.FC<PkModeProps> = ({
         setRankRange(prefillConfig.rankRange);
         saveRankRange('pk', prefillConfig.rankRange, packId);
       }
+      if (
+        prefillConfig.timeLimitSec &&
+        PK_TIME_PRESETS.some((p) => p.sec === prefillConfig.timeLimitSec)
+      ) {
+        const nextSec = prefillConfig.timeLimitSec as PkTimeLimitSec;
+        setTimeLimitSec(nextSec);
+        savePkTimeLimit(nextSec);
+      }
       setActiveInvite(null);
       setPhase('hub');
       onClearPrefill?.();
@@ -189,7 +222,14 @@ export const PkMode: React.FC<PkModeProps> = ({
   useEffect(() => clearAdvance, [clearAdvance]);
 
   const startMatch = useCallback(
-    (role: 'creator' | 'opponent', ids: string[], diff: PkDifficulty, matchId: string, range: RankRange) => {
+    (
+      role: 'creator' | 'opponent',
+      ids: string[],
+      diff: PkDifficulty,
+      matchId: string,
+      range: RankRange,
+      limitSec: number
+    ) => {
       const resolved = resolvePuzzlesByIds(allPuzzles, ids);
       if (resolved.length === 0) {
         setErrorMsg('These challenge puzzles are unavailable in the current collection.');
@@ -203,10 +243,21 @@ export const PkMode: React.FC<PkModeProps> = ({
       setErrorMsg('');
       setMatchRole(role);
       setMatchPuzzles(resolved);
-      setMatchMeta({ id: matchId, difficulty: diff, rankRange: range, puzzleIds: resolved.map((p) => p.id), name: cleanName });
+      setMatchMeta({
+        id: matchId,
+        difficulty: diff,
+        rankRange: range,
+        timeLimitSec: limitSec,
+        puzzleIds: resolved.map((p) => p.id),
+        name: cleanName,
+      });
       setPuzzleIdx(0);
       setSolvedCount(0);
+      setPoints(0);
+      setStreak(0);
       solvedRef.current = 0;
+      pointsRef.current = 0;
+      streakRef.current = 0;
       finishedRef.current = false;
       startedAtRef.current = Date.now();
       setElapsedMs(0);
@@ -233,6 +284,7 @@ export const PkMode: React.FC<PkModeProps> = ({
       id: createChallengeId(),
       difficulty,
       rankRange,
+      timeLimitSec,
       puzzleIds: ids,
       creatorName: cleanName,
     };
@@ -248,7 +300,8 @@ export const PkMode: React.FC<PkModeProps> = ({
       payload.puzzleIds,
       payload.difficulty,
       payload.id,
-      payload.rankRange ?? DEFAULT_RANK_RANGE
+      payload.rankRange ?? DEFAULT_RANK_RANGE,
+      payload.timeLimitSec ?? DEFAULT_PK_TIME_SEC
     );
   };
 
@@ -259,20 +312,24 @@ export const PkMode: React.FC<PkModeProps> = ({
       activeInvite.puzzleIds,
       activeInvite.difficulty,
       activeInvite.id,
-      activeInvite.rankRange ?? DEFAULT_RANK_RANGE
+      activeInvite.rankRange ?? DEFAULT_RANK_RANGE,
+      activeInvite.timeLimitSec ?? DEFAULT_PK_TIME_SEC
     );
   };
 
-  const finalizeMatch = useCallback(() => {
+  const finalizeMatch = useCallback((gaveUp = false) => {
     if (finishedRef.current || !matchMeta) return;
     finishedRef.current = true;
     clearAdvance();
-    const totalMs = Math.max(0, Date.now() - startedAtRef.current);
+    const rawElapsed = Math.max(0, Date.now() - startedAtRef.current);
+    const cappedMs = Math.min(rawElapsed, matchMeta.timeLimitSec * 1000);
     const localResult = {
       name: matchMeta.name,
       solved: solvedRef.current,
       total: matchPuzzles.length,
-      timeMs: totalMs,
+      points: pointsRef.current,
+      ...(gaveUp ? { gaveUp: true } : {}),
+      timeMs: cappedMs,
       finishedAt: new Date().toISOString(),
     };
 
@@ -282,6 +339,7 @@ export const PkMode: React.FC<PkModeProps> = ({
         id: matchMeta.id,
         difficulty: matchMeta.difficulty,
         rankRange: matchMeta.rankRange,
+        timeLimitSec: matchMeta.timeLimitSec,
         puzzleIds: matchMeta.puzzleIds,
         creatorName: localResult.name,
         creator: localResult,
@@ -302,6 +360,7 @@ export const PkMode: React.FC<PkModeProps> = ({
         id: activeInvite.id,
         difficulty: activeInvite.difficulty,
         rankRange: matchMeta.rankRange,
+        timeLimitSec: matchMeta.timeLimitSec,
         puzzleIds: matchMeta.puzzleIds,
         creatorName,
         ...(activeInvite.creator ? { creator: activeInvite.creator } : {}),
@@ -331,12 +390,27 @@ export const PkMode: React.FC<PkModeProps> = ({
     pkStore,
   ]);
 
+  // Countdown enforcement: automatically finalize match when the time limit expires
+  useEffect(() => {
+    if (phase !== 'playing' || !matchMeta) return;
+    if (elapsedMs >= matchMeta.timeLimitSec * 1000) {
+      finalizeMatch(false);
+    }
+  }, [elapsedMs, finalizeMatch, matchMeta, phase]);
+
+  const handleGiveUp = useCallback(() => {
+    if (finishedRef.current) return;
+    if (window.confirm('Give up this PK match? Your opponent will win automatically.')) {
+      finalizeMatch(true);
+    }
+  }, [finalizeMatch]);
+
   const advanceOrFinish = useCallback(
     (delayMs: number) => {
       clearAdvance();
       advanceTimerRef.current = window.setTimeout(() => {
         if (puzzleIdx + 1 >= matchPuzzles.length) {
-          finalizeMatch();
+          finalizeMatch(false);
         } else {
           setPuzzleIdx((i) => i + 1);
         }
@@ -346,11 +420,17 @@ export const PkMode: React.FC<PkModeProps> = ({
   );
 
   const handlePuzzleSolved = useCallback(
-    (_p: Puzzle, usedSolution: boolean) => {
+    (puzzle: Puzzle, usedSolution: boolean, cleanFirstTry: boolean) => {
       if (finishedRef.current) return;
       if (!usedSolution) {
+        const nextStreak = cleanFirstTry ? streakRef.current + 1 : 0;
+        const earned = runPoints(puzzle.difficulty, nextStreak);
+        streakRef.current = nextStreak;
         solvedRef.current += 1;
+        pointsRef.current += earned;
+        setStreak(nextStreak);
         setSolvedCount(solvedRef.current);
+        setPoints(pointsRef.current);
       }
       advanceOrFinish(600);
     },
@@ -359,11 +439,15 @@ export const PkMode: React.FC<PkModeProps> = ({
 
   const handlePuzzleWrong = useCallback(() => {
     if (finishedRef.current) return;
+    streakRef.current = 0;
+    setStreak(0);
     advanceOrFinish(950);
   }, [advanceOrFinish]);
 
   const handleSkip = useCallback(() => {
     if (finishedRef.current) return;
+    streakRef.current = 0;
+    setStreak(0);
     advanceOrFinish(0);
   }, [advanceOrFinish]);
 
@@ -398,15 +482,21 @@ export const PkMode: React.FC<PkModeProps> = ({
             {creatorName} challenged you!
           </h1>
           <p className="mt-2 text-sm text-stone-600">
-            Solve the <strong>exact same {resolvedCount} puzzles</strong> ({diffLabel} · {formatRankRange(activeInvite.rankRange)}). Higher score wins; faster time breaks ties.
+            Solve the <strong>exact same {resolvedCount} puzzles</strong> ({diffLabel} · {formatRankRange(activeInvite.rankRange)} · <strong>{formatTimeLimitLabel(activeInvite.timeLimitSec)}</strong>).
+          </p>
+          <p className="mt-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-700">
+            <strong>How to Win:</strong> {PK_RULES_SHORT}
           </p>
 
           {activeInvite.creator ? (
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               <div className="rounded-xl bg-stone-50 p-3">
-                <div className="text-xs font-medium text-stone-500">Target Score</div>
+                <div className="text-xs font-medium text-stone-500">Target Points</div>
                 <div className="mt-0.5 text-xl font-extrabold tabular-nums text-stone-900">
-                  {activeInvite.creator.solved} / {activeInvite.creator.total}
+                  {activeInvite.creator.gaveUp ? 'Gave Up' : `${getPlayerPoints(activeInvite.creator)} pts`}
+                </div>
+                <div className="text-[11px] text-stone-500">
+                  {activeInvite.creator.solved}/{activeInvite.creator.total} solved
                 </div>
               </div>
               <div className="rounded-xl bg-stone-50 p-3">
@@ -479,9 +569,32 @@ export const PkMode: React.FC<PkModeProps> = ({
           <h1 id="pk-send-result-title" className="text-2xl font-extrabold text-stone-900">
             Your Turn Complete!
           </h1>
-          <p className="mt-1 text-sm text-stone-600">
-            You solved <strong>{pendingResultPayload.opponent.solved}/{pendingResultPayload.opponent.total}</strong> in{' '}
-            <strong className="font-mono">{formatDuration(pendingResultPayload.opponent.timeMs)}</strong>
+          <p className="mt-1 text-xs font-medium text-stone-500">
+            {pendingResultPayload.puzzleIds.length} puzzles ·{' '}
+            {pendingResultPayload.difficulty === 'mix' ? 'Mixed' : pendingResultPayload.difficulty} ·{' '}
+            {formatRankRange(pendingResultPayload.rankRange)} ·{' '}
+            {formatTimeLimitLabel(pendingResultPayload.timeLimitSec)}
+          </p>
+          <p className="mt-1.5 text-sm text-stone-600">
+            {pendingResultPayload.opponent.gaveUp ? (
+              <>
+                <strong className="text-red-700">You gave up</strong>{' '}
+                <span>
+                  ({getPlayerPoints(pendingResultPayload.opponent)} pts ·{' '}
+                  {pendingResultPayload.opponent.solved}/{pendingResultPayload.opponent.total} solved in{' '}
+                  <strong className="font-mono">{formatDuration(pendingResultPayload.opponent.timeMs)}</strong>)
+                </span>
+              </>
+            ) : (
+              <>
+                You scored <strong>{getPlayerPoints(pendingResultPayload.opponent)} pts</strong> (
+                <strong>{pendingResultPayload.opponent.solved}/{pendingResultPayload.opponent.total}</strong> solved) in{' '}
+                <strong className="font-mono">{formatDuration(pendingResultPayload.opponent.timeMs)}</strong>
+              </>
+            )}
+          </p>
+          <p className="mt-2.5 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-left text-xs leading-relaxed text-stone-700">
+            <strong className="text-stone-900">How to Win:</strong> {PK_RULES_SHORT}
           </p>
           <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-left text-xs leading-relaxed text-stone-700">
             <span className="font-bold text-stone-900">{pendingResultPayload.opponent.name}</span> finished the PK — click the{' '}
@@ -546,12 +659,30 @@ export const PkMode: React.FC<PkModeProps> = ({
             Challenge Created!
           </h1>
           <p className="mt-1 text-sm text-stone-600">
-            {createdPayload.puzzleIds.length} puzzles · {diffLabel} · {formatRankRange(createdPayload.rankRange)}
+            {createdPayload.puzzleIds.length} puzzles · {diffLabel} · {formatRankRange(createdPayload.rankRange)} ·{' '}
+            <strong>{formatTimeLimitLabel(createdPayload.timeLimitSec)}</strong>
           </p>
           {createdPayload.creator ? (
-            <p className="mt-1 text-sm font-semibold text-stone-800">
-              Your run: <strong>{createdPayload.creator.solved}/{createdPayload.creator.total}</strong> in{' '}
-              <strong className="font-mono">{formatDuration(createdPayload.creator.timeMs)}</strong>
+            <p className="mt-1.5 text-sm font-semibold text-stone-800">
+              Your run:{' '}
+              {createdPayload.creator.gaveUp ? (
+                <>
+                  <strong className="text-red-700">Gave up</strong>{' '}
+                  <span className="font-normal text-stone-600">
+                    ({getPlayerPoints(createdPayload.creator)} pts · {createdPayload.creator.solved}/
+                    {createdPayload.creator.total} solved in{' '}
+                    <strong className="font-mono">{formatDuration(createdPayload.creator.timeMs)}</strong>)
+                  </span>
+                </>
+              ) : (
+                <>
+                  <strong>{getPlayerPoints(createdPayload.creator)} pts</strong>{' '}
+                  <span className="font-normal text-stone-600">
+                    ({createdPayload.creator.solved}/{createdPayload.creator.total} solved)
+                  </span>{' '}
+                  in <strong className="font-mono">{formatDuration(createdPayload.creator.timeMs)}</strong>
+                </>
+              )}
             </p>
           ) : (
             <button
@@ -563,6 +694,10 @@ export const PkMode: React.FC<PkModeProps> = ({
               Play My Turn Now
             </button>
           )}
+
+          <p className="mt-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-left text-xs leading-relaxed text-stone-700">
+            <strong className="text-stone-900">How to Win:</strong> {PK_RULES_SHORT}
+          </p>
 
           {/* Clean preview message instead of dumping raw base64 URL */}
           <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-left text-xs leading-relaxed text-amber-950">
@@ -644,9 +779,12 @@ export const PkMode: React.FC<PkModeProps> = ({
 
   if (phase === 'playing' && matchPuzzles[puzzleIdx]) {
     const current = matchPuzzles[puzzleIdx];
+    const limitMs = (matchMeta?.timeLimitSec ?? DEFAULT_PK_TIME_SEC) * 1000;
+    const remainingMs = Math.max(0, limitMs - elapsedMs);
+    const lowTime = remainingMs <= 15000;
     const pkHud = (
       <div className="space-y-2">
-        <div className="grid grid-cols-3 gap-2 rounded-2xl border border-stone-200 bg-white p-3.5 shadow-sm">
+        <div className="grid grid-cols-3 gap-2 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm">
           <div className="flex flex-col items-center">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
               Puzzle
@@ -657,33 +795,51 @@ export const PkMode: React.FC<PkModeProps> = ({
           </div>
           <div className="flex flex-col items-center border-x border-stone-100">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-              Solved
+              Points
             </span>
             <span className="mt-0.5 text-lg font-extrabold tabular-nums text-emerald-700">
-              {solvedCount}
+              {points}
+              <span className="ml-1 text-[11px] font-semibold text-stone-500">({solvedCount})</span>
             </span>
+            {streak >= 2 && (
+              <span className="text-[10px] font-bold text-amber-700">{streak}🔥 streak</span>
+            )}
           </div>
           <div className="flex flex-col items-center">
             <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
               <Timer className="h-3.5 w-3.5" />
-              Time
+              Left
             </span>
-            <span className="mt-0.5 font-mono text-lg font-extrabold tabular-nums text-stone-900">
-              {formatDuration(elapsedMs)}
+            <span
+              className={`mt-0.5 font-mono text-lg font-extrabold tabular-nums ${
+                lowTime ? 'text-red-600' : 'text-stone-900'
+              }`}
+            >
+              {formatDuration(remainingMs)}
             </span>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            clearAdvance();
-            setPhase('hub');
-          }}
-          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 shadow-xs hover:bg-stone-50"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to PK Room (Trophies &amp; Results)
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              clearAdvance();
+              setPhase('hub');
+            }}
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white px-2.5 text-xs font-semibold text-stone-700 shadow-xs hover:bg-stone-50"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            PK Room
+          </button>
+          <button
+            type="button"
+            onClick={handleGiveUp}
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-2.5 text-xs font-bold text-red-700 shadow-xs hover:bg-red-100"
+          >
+            <Flag className="h-4 w-4" />
+            Give Up
+          </button>
+        </div>
       </div>
     );
 
@@ -806,6 +962,35 @@ export const PkMode: React.FC<PkModeProps> = ({
           </div>
         </div>
 
+        <div className="mt-3">
+          <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-stone-500">
+            Time Control
+          </div>
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="PK time control">
+            {PK_TIME_PRESETS.map(({ sec, label, short }) => {
+              const active = timeLimitSec === sec;
+              return (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => handleTimeLimitChange(sec)}
+                  aria-pressed={active}
+                  className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1 transition ${
+                    active
+                      ? 'border-stone-900 bg-stone-900 text-white'
+                      : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                  }`}
+                >
+                  <span className="text-xs font-bold">{label}</span>
+                  <span className={`text-[10px] font-semibold ${active ? 'text-stone-300' : 'text-stone-500'}`}>
+                    {short}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <RankRangeSelector
           value={rankRange}
           onChange={handleRankRangeChange}
@@ -813,6 +998,11 @@ export const PkMode: React.FC<PkModeProps> = ({
           minRequired={count}
           label="Rank Range (AI est.)"
         />
+
+        <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50/80 px-3 py-2 text-left text-xs leading-relaxed text-stone-700">
+          <span className="font-bold text-stone-900">How to Win: </span>
+          {PK_RULES_SHORT}
+        </div>
 
         {errorMsg && (
           <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
@@ -846,6 +1036,7 @@ export const PkMode: React.FC<PkModeProps> = ({
                 id: m.id,
                 difficulty: m.difficulty,
                 ...(m.rankRange ? { rankRange: m.rankRange } : {}),
+                ...(m.timeLimitSec ? { timeLimitSec: m.timeLimitSec } : {}),
                 puzzleIds: m.puzzleIds,
                 creatorName,
                 ...(m.creator ? { creator: m.creator } : {}),
@@ -857,6 +1048,7 @@ export const PkMode: React.FC<PkModeProps> = ({
                       id: m.id,
                       difficulty: m.difficulty,
                       ...(m.rankRange ? { rankRange: m.rankRange } : {}),
+                      ...(m.timeLimitSec ? { timeLimitSec: m.timeLimitSec } : {}),
                       puzzleIds: m.puzzleIds,
                       creatorName,
                       opponent: m.opponent,
@@ -879,11 +1071,13 @@ export const PkMode: React.FC<PkModeProps> = ({
                           ? `Invite ready (${m.puzzleIds.length} puzzles)`
                           : sendBackPayload
                           ? `Waiting for ${creatorName}`
-                          : `Waiting for friend (${m.creator?.solved}/${m.creator?.total})`}
+                          : m.creator?.gaveUp
+                          ? 'Waiting for friend (Gave up)'
+                          : `Waiting for friend (${getPlayerPoints(m.creator!)} pts · ${m.creator?.solved}/${m.creator?.total})`}
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-stone-600">
-                      {m.difficulty === 'mix' ? 'Mixed' : m.difficulty} · {formatRankRange(m.rankRange)} · {m.puzzleIds.length} puzzles
+                      {m.difficulty === 'mix' ? 'Mixed' : m.difficulty} · {formatRankRange(m.rankRange)} · {m.puzzleIds.length} puzzles · {formatTimeLimitLabel(m.timeLimitSec)}
                       {isResolved
                         ? m.outcome === 'win'
                           ? ` · Won (${prize?.name})`
@@ -891,9 +1085,13 @@ export const PkMode: React.FC<PkModeProps> = ({
                           ? ' · Lost'
                           : ' · Draw'
                         : m.creator
-                        ? ` · ${formatDuration(m.creator.timeMs)}`
+                        ? m.creator.gaveUp
+                          ? ` · Gave up (${getPlayerPoints(m.creator)} pts) · ${formatDuration(m.creator.timeMs)}`
+                          : ` · ${getPlayerPoints(m.creator)} pts · ${formatDuration(m.creator.timeMs)}`
                         : m.opponent
-                        ? ` · Opponent: ${m.opponent.solved}/${m.opponent.total}`
+                        ? m.opponent.gaveUp
+                          ? ' · Opponent: Gave up'
+                          : ` · Opponent: ${getPlayerPoints(m.opponent)} pts (${m.opponent.solved}/${m.opponent.total})`
                         : ' · Not played yet'}
                     </p>
                   </div>

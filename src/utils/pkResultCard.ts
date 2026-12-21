@@ -1,7 +1,9 @@
 import QRCode from 'qrcode';
 import {
   formatDuration,
+  formatTimeLimitLabel,
   getCreatorDisplayName,
+  getPlayerPoints,
   getPrizeById,
   type PkMatchRecord,
   type PkPrize,
@@ -212,7 +214,7 @@ export async function renderPkResultCard(
   ctx.fillText('FUN_WITH_TSUMEGO · PK RESULT', width / 2, 116);
 
   // Match meta pill
-  const metaText = `${diffLabel} · ${rangeLabel} · ${record.puzzleIds.length} Puzzles`;
+  const metaText = `${diffLabel} · ${rangeLabel} · ${formatTimeLimitLabel(record.timeLimitSec)} · ${record.puzzleIds.length} Puzzles`;
   ctx.font = '600 26px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
   const metaW = ctx.measureText(metaText).width + 64;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
@@ -272,16 +274,22 @@ export async function renderPkResultCard(
   const leftX = (width - cardW * 2 - gap) / 2;
   const rightX = leftX + cardW + gap;
 
+  const creatorPts = getPlayerPoints(record.creator);
+  const opponentPts = getPlayerPoints(record.opponent);
   const creatorWon =
-    record.creator.solved > record.opponent.solved ||
-    (record.creator.solved === record.opponent.solved && record.creator.timeMs < record.opponent.timeMs);
+    (record.opponent.gaveUp && !record.creator.gaveUp) ||
+    (!record.creator.gaveUp &&
+      !record.opponent.gaveUp &&
+      (creatorPts > opponentPts || (creatorPts === opponentPts && record.creator.timeMs < record.opponent.timeMs)));
   const opponentWon =
-    record.opponent.solved > record.creator.solved ||
-    (record.opponent.solved === record.creator.solved && record.opponent.timeMs < record.creator.timeMs);
+    (record.creator.gaveUp && !record.opponent.gaveUp) ||
+    (!record.creator.gaveUp &&
+      !record.opponent.gaveUp &&
+      (opponentPts > creatorPts || (opponentPts === creatorPts && record.opponent.timeMs < record.creator.timeMs)));
 
   const cards = [
-    { x: leftX, role: 'CHALLENGER', name: creatorName, res: record.creator, isWinner: creatorWon, isYou: record.role === 'creator' },
-    { x: rightX, role: 'OPPONENT', name: record.opponent.name, res: record.opponent, isWinner: opponentWon, isYou: record.role === 'opponent' },
+    { x: leftX, role: 'CHALLENGER', name: creatorName, res: record.creator, pts: creatorPts, isWinner: creatorWon, isYou: record.role === 'creator' },
+    { x: rightX, role: 'OPPONENT', name: record.opponent.name, res: record.opponent, pts: opponentPts, isWinner: opponentWon, isYou: record.role === 'opponent' },
   ];
 
   for (const c of cards) {
@@ -301,13 +309,15 @@ export async function renderPkResultCard(
     ctx.font = '700 34px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.fillText(truncateText(ctx, c.name, cardW - 44), c.x + cardW / 2, cardTop + 102);
 
-    ctx.fillStyle = c.isWinner ? '#fde68a' : '#f5f5f4';
-    ctx.font = '800 80px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
-    ctx.fillText(`${c.res.solved}/${c.res.total}`, c.x + cardW / 2, cardTop + 190);
+    ctx.fillStyle = c.res.gaveUp ? '#fca5a5' : c.isWinner ? '#fde68a' : '#f5f5f4';
+    ctx.font = c.res.gaveUp
+      ? '800 44px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
+      : '800 68px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillText(c.res.gaveUp ? 'GAVE UP' : `${c.pts} pts`, c.x + cardW / 2, cardTop + 184);
 
     ctx.fillStyle = '#d6d3d1';
-    ctx.font = '600 26px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(`Time ${formatDuration(c.res.timeMs)}`, c.x + cardW / 2, cardTop + 236);
+    ctx.font = '600 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(`${c.res.solved}/${c.res.total} solved · ${formatDuration(c.res.timeMs)}`, c.x + cardW / 2, cardTop + 234);
   }
 
   // VS circle badge

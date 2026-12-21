@@ -19,7 +19,9 @@ import {
   buildResultUrl,
   buildWhatsAppUrl,
   formatDuration,
+  formatTimeLimitLabel,
   getCreatorDisplayName,
+  getPlayerPoints,
   getPrizeById,
   isLocalShareHost,
   PRODUCTION_SHARE_URL,
@@ -32,7 +34,12 @@ interface PkResultModalProps {
   totalTrophies: number;
   onClose: () => void;
   onBackToPkRoom: () => void;
-  onPkAgain: (difficulty: PkMatchRecord['difficulty'], count: number, rankRange?: RankRange) => void;
+  onPkAgain: (
+    difficulty: PkMatchRecord['difficulty'],
+    count: number,
+    rankRange?: RankRange,
+    timeLimitSec?: number
+  ) => void;
   onWeChatShare: (shortText: string, url: string) => void;
   onCopyText: (text: string, label: string) => void;
 }
@@ -67,16 +74,17 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
     setCard(null);
     setCardError(false);
 
-    const payload = {
-      v: 1 as const,
-      id: record.id,
-      difficulty: record.difficulty,
-      ...(record.rankRange ? { rankRange: record.rankRange } : {}),
-      puzzleIds: record.puzzleIds,
-      creatorName: getCreatorDisplayName(record),
-      creator: record.creator,
-      opponent: record.opponent,
-    };
+  const payload = {
+    v: 1 as const,
+    id: record.id,
+    difficulty: record.difficulty,
+    ...(record.rankRange ? { rankRange: record.rankRange } : {}),
+    ...(record.timeLimitSec ? { timeLimitSec: record.timeLimitSec } : {}),
+    puzzleIds: record.puzzleIds,
+    creatorName: getCreatorDisplayName(record),
+    creator: record.creator,
+    opponent: record.opponent,
+  };
     const url = buildResultUrl(payload, isLocalShareHost() ? PRODUCTION_SHARE_URL : undefined);
 
     renderPkResultCard(record, url, totalTrophies)
@@ -104,6 +112,7 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
     id: record.id,
     difficulty: record.difficulty,
     ...(record.rankRange ? { rankRange: record.rankRange } : {}),
+    ...(record.timeLimitSec ? { timeLimitSec: record.timeLimitSec } : {}),
     puzzleIds: record.puzzleIds,
     creatorName,
     creator: record.creator,
@@ -212,7 +221,9 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
                 You lost! PK again?
               </h2>
               <p className="text-xs text-stone-600">
-                {creatorName} ({record.creator.solved}/{record.creator.total}) vs {record.opponent.name} ({record.opponent.solved}/{record.opponent.total}) · {formatRankRange(record.rankRange)}
+                {creatorName} ({record.creator.gaveUp ? 'Gave up' : `${getPlayerPoints(record.creator)} pts`}) vs{' '}
+                {record.opponent.name} ({record.opponent.gaveUp ? 'Gave up' : `${getPlayerPoints(record.opponent)} pts`}) ·{' '}
+                {formatRankRange(record.rankRange)} · {formatTimeLimitLabel(record.timeLimitSec)}
               </p>
             </div>
           ) : (
@@ -221,7 +232,10 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
                 It’s a Draw! PK again?
               </h2>
               <p className="text-xs text-stone-600">
-                Identical score &amp; time ({formatDuration(record.creator.timeMs)}) · {formatRankRange(record.rankRange)}
+                {record.creator.gaveUp && record.opponent.gaveUp
+                  ? 'Both players gave up'
+                  : `Identical score (${getPlayerPoints(record.creator)} pts) & time (${formatDuration(record.creator.timeMs)})`}{' '}
+                · {formatRankRange(record.rankRange)} · {formatTimeLimitLabel(record.timeLimitSec)}
               </p>
             </div>
           )}
@@ -247,10 +261,12 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
                 >
                   <div className="text-[10px] font-bold uppercase text-stone-500">{label}</div>
                   <div className="truncate text-sm font-bold text-stone-900">{data.name}</div>
-                  <div className="text-lg font-extrabold tabular-nums text-stone-900">
-                    {data.solved}/{data.total}
+                  <div className={`text-lg font-extrabold tabular-nums ${data.gaveUp ? 'text-red-700' : 'text-stone-900'}`}>
+                    {data.gaveUp ? 'Gave up' : `${getPlayerPoints(data)} pts`}
                   </div>
-                  <div className="text-xs text-stone-600">{formatDuration(data.timeMs)}</div>
+                  <div className="text-xs text-stone-600">
+                    {data.solved}/{data.total} solved · {formatDuration(data.timeMs)}
+                  </div>
                 </div>
               ))}
             </div>
@@ -265,7 +281,7 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
         <div className="mt-3.5 flex flex-col gap-2 sm:flex-row">
           <button
             type="button"
-            onClick={() => onPkAgain(record.difficulty, record.puzzleIds.length, record.rankRange)}
+            onClick={() => onPkAgain(record.difficulty, record.puzzleIds.length, record.rankRange, record.timeLimitSec)}
             className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-stone-900 px-4 text-sm font-bold text-white shadow-sm hover:bg-stone-800"
           >
             <RotateCcw className="h-4 w-4" />

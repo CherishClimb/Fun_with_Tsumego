@@ -89,7 +89,12 @@ export default function App() {
   const [pkStore, setPkStore] = useState<PkStore>(() => loadPkStore());
   const [incomingInvite, setIncomingInvite] = useState<PkChallengePayload | null>(null);
   const [activePopupMatch, setActivePopupMatch] = useState<PkMatchRecord | null>(null);
-  const [pkPrefill, setPkPrefill] = useState<{ difficulty: PkDifficulty; count: number; rankRange?: RankRange } | null>(null);
+  const [pkPrefill, setPkPrefill] = useState<{
+    difficulty: PkDifficulty;
+    count: number;
+    rankRange?: RankRange;
+    timeLimitSec?: number;
+  } | null>(null);
   const [shareToast, setShareToast] = useState<string>('');
 
   const [rushHud, setRushHud] = useState<{
@@ -210,13 +215,13 @@ export default function App() {
   }, [activePopupMatch]);
 
   const handlePkAgain = useCallback(
-    (diff: PkDifficulty, count: number, rankRange?: RankRange) => {
+    (diff: PkDifficulty, count: number, rankRange?: RankRange, timeLimitSec?: number) => {
       if (activePopupMatch) {
         setPkStore((prev) => dismissPendingPopup(prev, activePopupMatch.id));
       }
       setActivePopupMatch(null);
       setIncomingInvite(null);
-      setPkPrefill({ difficulty: diff, count, rankRange });
+      setPkPrefill({ difficulty: diff, count, rankRange, timeLimitSec });
       setMode('pk');
     },
     [activePopupMatch]
