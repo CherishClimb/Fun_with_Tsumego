@@ -63,6 +63,19 @@ import {
   saveRankRange,
   type RankRange,
 } from '../utils/rankScale';
+import {
+  acceptLiveChallenge,
+  createLiveChallenge,
+  expireLiveChallenge,
+  getLiveChallenge,
+  isLiveFirestoreEnabled,
+  saveLeaderboardEntry,
+  selectSeededPuzzles,
+  submitChallengeResult,
+  subscribeChallenge,
+  type LiveChallengeDoc,
+} from '../services/pkService';
+import { LivePkInviteCard, LivePkWaitingCard } from '../components/LivePkInviteCard';
 
 interface PkModeProps {
   packId?: string;
@@ -72,6 +85,9 @@ interface PkModeProps {
   onUpdateStore: (store: PkStore) => void;
   incomingInvite: PkChallengePayload | null;
   onClearIncomingInvite: () => void;
+  incomingLiveChallengeId?: string | null;
+  onClearIncomingLiveChallenge?: () => void;
+  onNotify?: (msg: string) => void;
   onOpenMatchResult: (record: PkMatchRecord) => void;
   prefillConfig?: {
     difficulty: PkDifficulty;
@@ -105,6 +121,9 @@ export const PkMode: React.FC<PkModeProps> = ({
   onUpdateStore,
   incomingInvite,
   onClearIncomingInvite,
+  incomingLiveChallengeId = null,
+  onClearIncomingLiveChallenge,
+  onNotify,
   onOpenMatchResult,
   prefillConfig,
   onClearPrefill,
@@ -115,9 +134,13 @@ export const PkMode: React.FC<PkModeProps> = ({
   onWeChatShare,
   onCopyText,
 }) => {
-  const [phase, setPhase] = useState<'hub' | 'invite' | 'playing' | 'share' | 'sendResult'>(() =>
-    incomingInvite ? 'invite' : 'hub'
-  );
+  const [phase, setPhase] = useState<
+    'hub' | 'invite' | 'liveInvite' | 'liveWaiting' | 'playing' | 'share' | 'sendResult'
+  >(() => (incomingLiveChallengeId ? 'liveInvite' : incomingInvite ? 'invite' : 'hub'));
+  const [activeLiveChallenge, setActiveLiveChallenge] = useState<LiveChallengeDoc | null>(null);
+  const [liveBusy, setLiveBusy] = useState<boolean>(false);
+  const liveAutoStartedRef = useRef<string | null>(null);
+  const liveModeEnabled = useMemo(() => isLiveFirestoreEnabled(), []);
   const [nickname, setNickname] = useState<string>(getNickname);
   const [difficulty, setDifficulty] = useState<PkDifficulty>(prefillConfig?.difficulty ?? 'mix');
   const [count, setCount] = useState<number>(prefillConfig?.count ?? 5);
@@ -337,6 +360,29 @@ export const PkMode: React.FC<PkModeProps> = ({
     };
 
     if (matchRole === 'creator') {
+      if (activeLiveChallenge) {
+        const timeUsedSec = cappedMs / 1000;
+        void submitChallengeResult(activeLiveChallenge.id, {
+          name: localResult.name,
+          score: localResult.points,
+          correctCount: localResult.solved,
+          timeUsedSec,
+          ...(gaveUp ? { gaveUp: true } : {}),
+        }).then((updated) => {
+          if (updated) setActiveLiveChallenge(updated);
+        });
+        if (!gaveUp) {
+          void saveLeaderboardEntry({
+            name: localResult.name,
+            packId,
+            score: localResult.points,
+            correctCount: localResult.solved,
+            totalCount: localResult.total,
+            timeUsedSec,
+          });
+        }
+        setActiveLiveChallenge(null);
+      }
       const payload: PkChallengePayload = {
         v: 1,
         id: matchMeta.id,
@@ -355,6 +401,63 @@ export const PkMode: React.FC<PkModeProps> = ({
         onOpenMatchResult(record);
       } else {
         setPhase('share');
+      }
+    } else if (activeLiveChallenge && !activeInvite) {
+      const timeUsedSec = cappedMs / 1000;
+      const creatorName = activeLiveChallenge.creatorName || 'Challenger';
+      const creatorRes = activeLiveChallenge.results.find(
+        (r) => r.playerId === activeLiveChallenge.creatorId
+      );
+      void submitChallengeResult(activeLiveChallenge.id, {
+        name: localResult.name,
+        score: localResult.points,
+        correctCount: localResult.solved,
+        timeUsedSec,
+        ...(gaveUp ? { gaveUp: true } : {}),
+      });
+      if (!gaveUp) {
+        void saveLeaderboardEntry({
+          name: localResult.name,
+          packId,
+          score: localResult.points,
+          correctCount: localResult.solved,
+          totalCount: localResult.total,
+          timeUsedSec,
+        });
+      }
+      const resultPayload: PkResultPayload = {
+        v: 1,
+        id: activeLiveChallenge.id,
+        difficulty: matchMeta.difficulty,
+        rankRange: matchMeta.rankRange,
+        timeLimitSec: matchMeta.timeLimitSec,
+        puzzleIds: matchMeta.puzzleIds,
+        creatorName,
+        ...(creatorRes
+          ? {
+              creator: {
+                name: creatorRes.name,
+                solved: creatorRes.correctCount,
+                total: matchPuzzles.length,
+                points: creatorRes.score,
+                ...(creatorRes.gaveUp ? { gaveUp: true } : {}),
+                timeMs: creatorRes.timeUsedSec * 1000,
+                finishedAt: creatorRes.finishedAt,
+              },
+            }
+          : {}),
+        opponent: localResult,
+      };
+      const { store: nextStore, record } = recordResolvedMatch(pkStore, resultPayload, 'opponent', true);
+      onUpdateStore(nextStore);
+      onClearIncomingLiveChallenge?.();
+      setActiveLiveChallenge(null);
+      if (record.outcome) {
+        setPhase('hub');
+        onOpenMatchResult(record);
+      } else {
+        onNotify?.('Result submitted! Waiting for your friend to finish.');
+        setPhase('hub');
       }
     } else if (activeInvite) {
       const creatorName = getCreatorDisplayName(activeInvite);
@@ -383,13 +486,17 @@ export const PkMode: React.FC<PkModeProps> = ({
     }
   }, [
     activeInvite,
+    activeLiveChallenge,
     clearAdvance,
     matchMeta,
     matchPuzzles.length,
     matchRole,
     onClearIncomingInvite,
+    onClearIncomingLiveChallenge,
+    onNotify,
     onOpenMatchResult,
     onUpdateStore,
+    packId,
     pkStore,
   ]);
 
@@ -454,6 +561,143 @@ export const PkMode: React.FC<PkModeProps> = ({
     advanceOrFinish(0);
   }, [advanceOrFinish]);
 
+  const startLiveChallengeMatch = useCallback(
+    (challenge: LiveChallengeDoc, role: 'creator' | 'opponent') => {
+      const basePool = challenge.difficulty === 'mix' ? allPuzzles : byDifficulty[challenge.difficulty];
+      const filtered = challenge.rankBounds
+        ? filterPuzzlesByRankRange(basePool, challenge.rankBounds)
+        : basePool;
+      const pool = filtered.length >= challenge.puzzleCount ? filtered : allPuzzles;
+      const seeded = selectSeededPuzzles(pool, challenge.puzzleCount, challenge.seed);
+      if (seeded.length === 0) {
+        setErrorMsg('No puzzles available for this live challenge.');
+        return;
+      }
+      setActiveLiveChallenge(challenge);
+      startMatch(
+        role,
+        seeded.map((p) => p.id),
+        challenge.difficulty,
+        challenge.id,
+        challenge.rankBounds ?? DEFAULT_RANK_RANGE,
+        challenge.timeLimitSec
+      );
+    },
+    [allPuzzles, byDifficulty, startMatch]
+  );
+
+  // Load incoming ?pk=<challengeId> invite and subscribe for real-time updates
+  useEffect(() => {
+    if (!incomingLiveChallengeId) return;
+    let cancelled = false;
+    setLiveBusy(true);
+    setErrorMsg('');
+    getLiveChallenge(incomingLiveChallengeId)
+      .then((docData) => {
+        if (cancelled) return;
+        if (!docData) {
+          setErrorMsg('Live invitation not found or already deleted.');
+          setActiveLiveChallenge(null);
+          onClearIncomingLiveChallenge?.();
+          setPhase('hub');
+        } else {
+          setActiveLiveChallenge(docData);
+          setPhase('liveInvite');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setErrorMsg('Could not load live invitation.');
+          setPhase('hub');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLiveBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [incomingLiveChallengeId, onClearIncomingLiveChallenge]);
+
+  // Real-time Firestore onSnapshot (or local BroadcastChannel fallback) for live waiting & invite views
+  useEffect(() => {
+    if (!activeLiveChallenge || (phase !== 'liveWaiting' && phase !== 'liveInvite')) return;
+    const challengeId = activeLiveChallenge.id;
+    const unsub = subscribeChallenge(challengeId, (updated) => {
+      if (!updated) return;
+      setActiveLiveChallenge(updated);
+      if (
+        phase === 'liveWaiting' &&
+        updated.status === 'accepted' &&
+        liveAutoStartedRef.current !== updated.id
+      ) {
+        liveAutoStartedRef.current = updated.id;
+        onNotify?.(`${updated.opponentName ?? 'Your friend'} accepted your challenge! Starting now…`);
+        window.setTimeout(() => {
+          startLiveChallengeMatch(updated, 'creator');
+        }, 1200);
+      }
+    });
+    return () => unsub();
+  }, [activeLiveChallenge?.id, onNotify, phase, startLiveChallengeMatch]);
+
+  const handleCreateLiveChallenge = async () => {
+    if (!canStartPk) {
+      setErrorMsg(`Only ${filteredPkPool.length} puzzles match this range (need ${count}). Try a wider range.`);
+      return;
+    }
+    const cleanName = normalizeNickname(nickname);
+    setNickname(cleanName);
+    rememberNickname(cleanName);
+    setLiveBusy(true);
+    setErrorMsg('');
+    try {
+      const created = await createLiveChallenge({
+        creatorName: cleanName,
+        packId,
+        difficulty,
+        rankRange,
+        puzzleCount: count,
+        timeLimitSec,
+      });
+      liveAutoStartedRef.current = null;
+      setActiveLiveChallenge(created);
+      setPhase('liveWaiting');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not create live challenge.');
+    } finally {
+      setLiveBusy(false);
+    }
+  };
+
+  const handleAcceptLiveInvite = async () => {
+    if (!activeLiveChallenge) return;
+    const cleanName = normalizeNickname(nickname);
+    setNickname(cleanName);
+    rememberNickname(cleanName);
+    setLiveBusy(true);
+    setErrorMsg('');
+    try {
+      const res = await acceptLiveChallenge(activeLiveChallenge.id, cleanName);
+      if (!res.ok || !res.challenge) {
+        if (res.challenge) setActiveLiveChallenge(res.challenge);
+        if (res.reason === 'expired') {
+          setErrorMsg('This invitation has expired. Ask your friend for a new link.');
+        } else if (res.reason === 'already_taken') {
+          setErrorMsg('This challenge has already been accepted.');
+        } else {
+          setErrorMsg('Challenge could not be found.');
+        }
+        return;
+      }
+      startLiveChallengeMatch(res.challenge, 'opponent');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to join live challenge.');
+    } finally {
+      setLiveBusy(false);
+    }
+  };
+
   const shareBase = useLiveShareUrl ? PRODUCTION_SHARE_URL : undefined;
   const inviteUrl = useMemo(
     () => (createdPayload ? buildInviteUrl(createdPayload, shareBase) : ''),
@@ -467,6 +711,48 @@ export const PkMode: React.FC<PkModeProps> = ({
     () => (createdPayload ? buildInviteMessage(createdPayload, inviteUrl) : ''),
     [createdPayload, inviteUrl]
   );
+
+  if (phase === 'liveInvite' && activeLiveChallenge) {
+    return (
+      <LivePkInviteCard
+        challenge={activeLiveChallenge}
+        nickname={nickname}
+        onNicknameChange={setNickname}
+        onAccept={() => void handleAcceptLiveInvite()}
+        onDecline={() => {
+          onClearIncomingLiveChallenge?.();
+          setActiveLiveChallenge(null);
+          setPhase('hub');
+        }}
+        onExpired={(id) => {
+          void expireLiveChallenge(id);
+          setActiveLiveChallenge((prev) => (prev && prev.id === id ? { ...prev, status: 'expired' } : prev));
+        }}
+        busy={liveBusy}
+        errorMsg={errorMsg}
+      />
+    );
+  }
+
+  if (phase === 'liveWaiting' && activeLiveChallenge) {
+    return (
+      <LivePkWaitingCard
+        challenge={activeLiveChallenge}
+        shareBaseUrl={shareBase}
+        onStartNow={() => startLiveChallengeMatch(activeLiveChallenge, 'creator')}
+        onBack={() => {
+          setActiveLiveChallenge(null);
+          setPhase('hub');
+        }}
+        onExpired={(id) => {
+          void expireLiveChallenge(id);
+          setActiveLiveChallenge((prev) => (prev && prev.id === id ? { ...prev, status: 'expired' } : prev));
+        }}
+        onWeChatShare={onWeChatShare}
+        onCopyText={onCopyText}
+      />
+    );
+  }
 
   if (phase === 'invite' && activeInvite) {
     const resolvedCount = resolvePuzzlesByIds(allPuzzles, activeInvite.puzzleIds).length;
@@ -1013,15 +1299,33 @@ export const PkMode: React.FC<PkModeProps> = ({
           </p>
         )}
 
-        <button
-          type="button"
-          onClick={handleCreateChallenge}
-          disabled={!canStartPk}
-          className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-6 text-base font-bold text-white hover:bg-stone-800 disabled:opacity-45"
-        >
-          <Swords className="h-5 w-5" />
-          Create Challenge &amp; Invite
-        </button>
+        <div className="mt-5 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => void handleCreateLiveChallenge()}
+            disabled={!canStartPk || liveBusy}
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-6 text-base font-bold text-white shadow-xs hover:bg-amber-700 disabled:opacity-45"
+          >
+            <Timer className="h-5 w-5" />
+            {liveBusy
+              ? 'Creating Live Invite…'
+              : `Create Live Invite (3-min link)`}
+          </button>
+          <p className="text-center text-[11px] text-stone-500">
+            {liveModeEnabled
+              ? 'Real-time Firestore sync enabled — auto-starts when your friend accepts.'
+              : 'Offline fallback mode active (set VITE_FIREBASE_* env vars for cross-device live invites).'}
+          </p>
+          <button
+            type="button"
+            onClick={handleCreateChallenge}
+            disabled={!canStartPk}
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-6 text-sm font-bold text-white hover:bg-stone-800 disabled:opacity-45"
+          >
+            <Swords className="h-4 w-4" />
+            Create Offline Async Link (no expiry)
+          </button>
+        </div>
       </div>
 
       {/* Recent PK Matches */}

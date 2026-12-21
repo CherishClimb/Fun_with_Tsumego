@@ -1,0 +1,96 @@
+rules_version = '2';
+
+// Fun_with_Tsumego — Cloud Firestore Security Rules
+// Designed to be reusable inside Weiqi Lab as well.
+// Requires Anonymous Authentication (no user accounts or personal data needed).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidName(name) {
+      return name is string && name.size() >= 1 && name.size() <= 24;
+    }
+
+    function isValidStatus(status) {
+      return status in ['waiting', 'accepted', 'completed', 'expired'];
+    }
+
+    function isValidChallengeCreate(data) {
+      return data.keys().hasAll([
+          'creatorId', 'creatorName', 'packId', 'rankRange',
+          'puzzleCount', 'timeLimitSec', 'seed', 'createdAt',
+          'expiresAt', 'status', 'results'
+        ])
+        && data.creatorId == request.auth.uid
+        && isValidName(data.creatorName)
+        && data.packId is string && data.packId.size() >= 1 && data.packId.size() <= 64
+        && data.rankRange is string && data.rankRange.size() >= 1 && data.rankRange.size() <= 32
+        && data.puzzleCount is int && data.puzzleCount >= 1 && data.puzzleCount <= 30
+        && data.timeLimitSec is int && data.timeLimitSec >= 30 && data.timeLimitSec <= 1800
+        && data.seed is int
+        && data.createdAt is int
+        && data.expiresAt is int
+        && data.expiresAt == data.createdAt + 180000
+        && data.status == 'waiting'
+        && data.results is list
+        && data.results.size() == 0;
+    }
+
+    match /challenges/{challengeId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && challengeId.size() >= 6 && challengeId.size() <= 40
+        && isValidChallengeCreate(request.resource.data);
+
+      allow update: if isSignedIn()
+        && isValidStatus(request.resource.data.status)
+        && request.resource.data.creatorId == resource.data.creatorId
+        && request.resource.data.seed == resource.data.seed
+        && request.resource.data.packId == resource.data.packId
+        && request.resource.data.puzzleCount == resource.data.puzzleCount
+        && request.resource.data.timeLimitSec == resource.data.timeLimitSec
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.expiresAt == resource.data.expiresAt
+        && request.resource.data.results is list
+        && request.resource.data.results.size() <= 2
+        && (
+          // Opponent accepting before expiration
+          (resource.data.status == 'waiting'
+            && request.resource.data.status == 'accepted'
+            && request.resource.data.opponentId == request.auth.uid
+            && isValidName(request.resource.data.opponentName))
+          ||
+          // Marking waiting invite as expired
+          (resource.data.status == 'waiting'
+            && request.resource.data.status == 'expired')
+          ||
+          // Submitting results during an accepted match (or finishing into completed)
+          (resource.data.status in ['accepted', 'waiting']
+            && request.resource.data.status in ['accepted', 'completed'])
+        );
+
+      // Only the challenge creator can delete their own challenge document
+      allow delete: if isSignedIn() && resource.data.creatorId == request.auth.uid;
+    }
+
+    match /leaderboard/{entryId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && request.resource.data.playerId == request.auth.uid
+        && isValidName(request.resource.data.name)
+        && request.resource.data.packId is string
+        && request.resource.data.score is int && request.resource.data.score >= 0
+        && request.resource.data.correctCount is int && request.resource.data.correctCount >= 0
+        && request.resource.data.totalCount is int && request.resource.data.totalCount >= request.resource.data.correctCount
+        && request.resource.data.timeUsedSec is number && request.resource.data.timeUsedSec >= 0;
+
+      allow update, delete: if false;
+    }
+  }
+}

@@ -47,6 +47,9 @@ import {
   type PkMatchRecord,
   type PkStore,
 } from './utils/pkChallenge';
+import {
+  parseLiveChallengeIdFromLocation,
+} from './services/pkService';
 import type { RankRange } from './utils/rankScale';
 
 const DIFFICULTIES: { key: Difficulty; label: string }[] = [
@@ -92,6 +95,7 @@ export default function App() {
 
   const [pkStore, setPkStore] = useState<PkStore>(() => loadPkStore());
   const [incomingInvite, setIncomingInvite] = useState<PkChallengePayload | null>(null);
+  const [incomingLiveChallengeId, setIncomingLiveChallengeId] = useState<string | null>(null);
   const [activePopupMatch, setActivePopupMatch] = useState<PkMatchRecord | null>(null);
   const [pkPrefill, setPkPrefill] = useState<{
     difficulty: PkDifficulty;
@@ -166,9 +170,16 @@ export default function App() {
     [handleCopyText]
   );
 
-  // Detect async PK invite (?p= / #pk=) or result link (?pr= / #pkr=) and queue return popup
+  // Detect live Firestore invite (?pk=<id>), async PK invite (?p= / #pk=), or result link (?pr= / #pkr=)
   useEffect(() => {
     const processLocation = () => {
+      const liveId = parseLiveChallengeIdFromLocation(window.location.search);
+      if (liveId) {
+        window.history.replaceState(null, '', window.location.pathname);
+        setIncomingLiveChallengeId(liveId);
+        setMode('pk');
+        return;
+      }
       const parsed = parseChallengeFromLocation(window.location.search, window.location.hash);
       if (!parsed) return;
       window.history.replaceState(null, '', window.location.pathname);
@@ -638,6 +649,9 @@ export default function App() {
             onUpdateStore={setPkStore}
             incomingInvite={incomingInvite}
             onClearIncomingInvite={() => setIncomingInvite(null)}
+            incomingLiveChallengeId={incomingLiveChallengeId}
+            onClearIncomingLiveChallenge={() => setIncomingLiveChallengeId(null)}
+            onNotify={(msg) => setShareToast(msg)}
             onOpenMatchResult={(record) => setActivePopupMatch(record)}
             prefillConfig={pkPrefill}
             onClearPrefill={() => setPkPrefill(null)}
