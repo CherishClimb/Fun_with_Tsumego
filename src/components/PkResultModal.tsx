@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   Check,
   Copy,
   Download,
@@ -30,6 +31,7 @@ interface PkResultModalProps {
   record: PkMatchRecord | null;
   totalTrophies: number;
   onClose: () => void;
+  onBackToPkRoom: () => void;
   onPkAgain: (difficulty: PkMatchRecord['difficulty'], count: number, rankRange?: RankRange) => void;
   onWeChatShare: (shortText: string, url: string) => void;
   onCopyText: (text: string, label: string) => void;
@@ -39,6 +41,7 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
   record,
   totalTrophies,
   onClose,
+  onBackToPkRoom,
   onPkAgain,
   onWeChatShare,
   onCopyText,
@@ -258,15 +261,25 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
           )}
         </div>
 
-        {/* Primary CTA directly under the trophy card: Rematch */}
-        <button
-          type="button"
-          onClick={() => onPkAgain(record.difficulty, record.puzzleIds.length, record.rankRange)}
-          className="mt-3.5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-4 text-base font-bold text-white shadow-sm hover:bg-stone-800"
-        >
-          <RotateCcw className="h-5 w-5" />
-          Rematch (PK Again)
-        </button>
+        {/* Primary CTA directly under the trophy card: Rematch + Back to PK Room */}
+        <div className="mt-3.5 flex flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            onClick={() => onPkAgain(record.difficulty, record.puzzleIds.length, record.rankRange)}
+            className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-stone-900 px-4 text-sm font-bold text-white shadow-sm hover:bg-stone-800"
+          >
+            <RotateCcw className="h-4 w-4" />
+            Rematch (PK Again)
+          </button>
+          <button
+            type="button"
+            onClick={onBackToPkRoom}
+            className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-stone-50 px-4 text-sm font-bold text-stone-800 hover:bg-stone-100"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            PK Room
+          </button>
+        </div>
 
         {/* Share Card & Save PNG row */}
         <div className="mt-2 grid grid-cols-2 gap-2">

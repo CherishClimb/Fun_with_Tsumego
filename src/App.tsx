@@ -200,6 +200,15 @@ export default function App() {
     setActivePopupMatch(null);
   }, [activePopupMatch]);
 
+  const handleBackToPkRoom = useCallback(() => {
+    if (activePopupMatch) {
+      setPkStore((prev) => dismissPendingPopup(prev, activePopupMatch.id));
+    }
+    setActivePopupMatch(null);
+    setIncomingInvite(null);
+    setMode('pk');
+  }, [activePopupMatch]);
+
   const handlePkAgain = useCallback(
     (diff: PkDifficulty, count: number, rankRange?: RankRange) => {
       if (activePopupMatch) {
@@ -718,6 +727,7 @@ export default function App() {
         record={activePopupMatch}
         totalTrophies={pkStore.prizesEarned.length}
         onClose={handleCloseResultModal}
+        onBackToPkRoom={handleBackToPkRoom}
         onPkAgain={handlePkAgain}
         onWeChatShare={handleWeChatShare}
         onCopyText={handleCopyText}
