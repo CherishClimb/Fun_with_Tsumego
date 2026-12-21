@@ -24,7 +24,7 @@ import {
   buildResultShortText,
   buildResultUrl,
   buildWhatsAppUrl,
-  clearPkMatches,
+  clearCreatedPkMatches,
   createChallengeId,
   DEFAULT_PK_TIME_SEC,
   deletePkMatch,
@@ -1025,22 +1025,28 @@ export const PkMode: React.FC<PkModeProps> = ({
       </div>
 
       {/* Recent PK Matches */}
-      {pkStore.matches.length > 0 && (
+      {pkStore.matches.length > 0 && (() => {
+        const createdCount = pkStore.matches.filter((m) => m.role === 'creator').length;
+        return (
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-stone-900">Your PK Matches (local only)</h2>
-            {pkStore.matches.length >= 2 && (
+            {createdCount >= 2 && (
               <button
                 type="button"
                 onClick={() => {
-                  if (window.confirm('Clear all PK matches from this list? Earned trophies are kept.')) {
-                    onUpdateStore(clearPkMatches(pkStore));
+                  if (
+                    window.confirm(
+                      'Delete all PK matches you created? Invited matches and earned trophies are kept.'
+                    )
+                  ) {
+                    onUpdateStore(clearCreatedPkMatches(pkStore));
                   }
                 }}
                 className="inline-flex min-h-[44px] items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-stone-500 hover:bg-red-50 hover:text-red-700"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Clear all
+                Clear mine
               </button>
             )}
           </div>
@@ -1160,26 +1166,33 @@ export const PkMode: React.FC<PkModeProps> = ({
                         Invite
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm('Delete this match from your list? Earned trophies are kept.')) {
-                          onUpdateStore(deletePkMatch(pkStore, m.id));
-                        }
-                      }}
-                      aria-label="Delete match"
-                      title="Delete match"
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    {m.role === 'creator' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              'Delete this PK match you created? Earned trophies are kept.'
+                            )
+                          ) {
+                            onUpdateStore(deletePkMatch(pkStore, m.id));
+                          }
+                        }}
+                        aria-label="Delete match"
+                        title="Delete match"
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
                 </li>
               );
             })}
           </ul>
         </div>
-      )}
+        );
+      })()}
     </section>
   );
 };

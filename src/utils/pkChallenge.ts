@@ -824,6 +824,10 @@ export function dismissPendingPopup(store: PkStore, matchId: string): PkStore {
 }
 
 export function deletePkMatch(store: PkStore, matchId: string): PkStore {
+  const target = store.matches.find((m) => m.id === matchId);
+  if (!target || target.role !== 'creator') {
+    return store;
+  }
   const next: PkStore = {
     ...store,
     matches: store.matches.filter((m) => m.id !== matchId),
@@ -833,11 +837,15 @@ export function deletePkMatch(store: PkStore, matchId: string): PkStore {
   return next;
 }
 
-export function clearPkMatches(store: PkStore): PkStore {
+export function clearCreatedPkMatches(store: PkStore): PkStore {
+  const removedIds = new Set(
+    store.matches.filter((m) => m.role === 'creator').map((m) => m.id)
+  );
+  if (removedIds.size === 0) return store;
   const next: PkStore = {
     ...store,
-    matches: [],
-    pendingPopupIds: [],
+    matches: store.matches.filter((m) => m.role !== 'creator'),
+    pendingPopupIds: store.pendingPopupIds.filter((id) => !removedIds.has(id)),
   };
   savePkStore(next);
   return next;

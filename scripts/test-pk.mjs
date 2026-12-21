@@ -199,24 +199,43 @@ const forfeitParsed = pk.parseChallengeFromLocation(forfeitUrl.slice(forfeitUrl.
 assert.equal(forfeitParsed?.payload.timeLimitSec, 300);
 assert.equal(forfeitParsed?.payload.creator?.gaveUp, true);
 
-// 9. Delete / clear PK matches preserves earned trophies and clears pending popups
-const storeWithTwo = pk.recordCreatedChallenge(creatorDone.store, {
-  ...unplayedInvite,
-  id: 'create-second-2',
-});
-assert.equal(storeWithTwo.matches.length, 2);
-const afterDeleteOne = pk.deletePkMatch(storeWithTwo, 'create-first-1');
+// 9. Delete / clear PK matches only removes creator-owned matches & preserves earned trophies
+const storeWithCreatorAndInvite = pk.recordResolvedMatch(
+  pk.recordCreatedChallenge(creatorDone.store, {
+    ...unplayedInvite,
+    id: 'create-second-2',
+  }),
+  {
+    ...unplayedInvite,
+    id: 'invited-match-3',
+    opponent: { name: 'Ken', solved: 1, total: 2, timeMs: 30000, finishedAt: '2026-12-21T08:10:00.000Z' },
+  },
+  'opponent',
+  false
+).store;
+assert.equal(storeWithCreatorAndInvite.matches.length, 3);
+
+// Deleting an invited (opponent) match is ignored
+const afterDeleteInvited = pk.deletePkMatch(storeWithCreatorAndInvite, 'invited-match-3');
+assert.equal(afterDeleteInvited.matches.length, 3);
+
+// Deleting a creator match removes it and its pending popup, preserving trophies and other rows
+const afterDeleteOne = pk.deletePkMatch(storeWithCreatorAndInvite, 'create-first-1');
 assert.deepEqual(
   afterDeleteOne.matches.map((m) => m.id),
-  ['create-second-2']
+  ['invited-match-3', 'create-second-2']
 );
 assert.deepEqual(afterDeleteOne.pendingPopupIds, []);
 assert.deepEqual(afterDeleteOne.prizesEarned, ['create-first-1']);
 assert.equal(pk.getTrophyStats(afterDeleteOne).totalTrophies, 1);
 
-const afterClearAll = pk.clearPkMatches(storeWithTwo);
-assert.deepEqual(afterClearAll.matches, []);
-assert.deepEqual(afterClearAll.pendingPopupIds, []);
-assert.deepEqual(afterClearAll.prizesEarned, ['create-first-1']);
+// Clear mine removes all creator-owned matches while keeping invited matches & trophies
+const afterClearMine = pk.clearCreatedPkMatches(storeWithCreatorAndInvite);
+assert.deepEqual(
+  afterClearMine.matches.map((m) => m.id),
+  ['invited-match-3']
+);
+assert.deepEqual(afterClearMine.pendingPopupIds, []);
+assert.deepEqual(afterClearMine.prizesEarned, ['create-first-1']);
 
 console.log('PK challenge round-trip, create-before-play, time controls, points, forfeit, delete/clear, judging, share URLs, and popup persistence checks passed.');
