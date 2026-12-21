@@ -2,12 +2,26 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Flame, Heart, Play, RotateCcw, Timer, Trophy, Zap } from 'lucide-react';
 import type { Difficulty, Puzzle, StoredProgress } from '../utils/types';
 import { PuzzleRunner } from '../components/PuzzleRunner';
+import { RankRangeSelector } from '../components/RankRangeSelector';
+import { getNickname, normalizeNickname, rememberNickname, runPoints, saveRun } from '../utils/hallOfFame';
+import {
+  DEFAULT_RANK_RANGE,
+  filterPuzzlesByRankRange,
+  formatRankRange,
+  groupByDifficulty,
+  isLeaderboardEligibleRange,
+  loadSavedRankRange,
+  saveRankRange,
+  type RankRange,
+} from '../utils/rankScale';
 
 const RUSH_DURATION_SEC = 180;
 const INITIAL_LIVES = 3;
+const RUSH_MIN_PUZZLES = 3;
 
 interface RushModeProps {
   byDifficulty: Record<Difficulty, Puzzle[]>;
+  packId: string;
   allPuzzles: Puzzle[];
   progress: StoredProgress;
   soundEnabled: boolean;
@@ -36,8 +50,8 @@ function formatTime(sec: number): string {
 }
 
 export const RushMode: React.FC<RushModeProps> = ({
-  byDifficulty,
   allPuzzles,
+  packId,
   progress,
   soundEnabled,
   showCoords,
@@ -56,6 +70,39 @@ export const RushMode: React.FC<RushModeProps> = ({
   const [currentPuzzle, setCurrentPuzzle] = useState<Puzzle | null>(null);
   const [finishReason, setFinishReason] = useState<'time' | 'lives'>('time');
   const [roundKey, setRoundKey] = useState(0);
+  const [solvedCount, setSolvedCount] = useState(0);
+  const [nickname, setNickname] = useState(getNickname);
+  const [saveNotice, setSaveNotice] = useState('');
+  const [rankRange, setRankRange] = useState<RankRange>(() => loadSavedRankRange('rush', packId));
+  const runRangeRef = useRef<RankRange>(DEFAULT_RANK_RANGE);
+  const runRef = useRef({ id: '', nickname: '', score: 0, solvedCount: 0, attemptedCount: 0, hardSolved: 0, streakBest: 0 });
+  const finishedRef = useRef(true);
+  const attemptedRoundRef = useRef(-1);
+
+  const handleRankRangeChange = useCallback(
+    (next: RankRange) => {
+      setRankRange(next);
+      saveRankRange('rush', next, packId);
+    },
+    [packId]
+  );
+
+  const filteredPuzzles = useMemo(
+    () => filterPuzzlesByRankRange(allPuzzles, rankRange),
+    [allPuzzles, rankRange]
+  );
+  const filteredByDifficulty = useMemo(
+    () => groupByDifficulty(filteredPuzzles),
+    [filteredPuzzles]
+  );
+  const canStartRush = filteredPuzzles.length >= RUSH_MIN_PUZZLES;
+
+  useEffect(() => {
+    if (phase === 'playing' && currentPuzzle && attemptedRoundRef.current !== roundKey) {
+      attemptedRoundRef.current = roundKey;
+      runRef.current.attemptedCount += 1;
+    }
+  }, [phase, currentPuzzle, roundKey]);
 
   const queuesRef = useRef<Record<Difficulty, Puzzle[]>>({
     easy: [],
@@ -74,7 +121,7 @@ export const RushMode: React.FC<RushModeProps> = ({
 
   const pickNextPuzzle = useCallback(
     (solvedCount: number): Puzzle | null => {
-      if (allPuzzles.length === 0) return null;
+      if (filteredPuzzles.length === 0) return null;
       const target: Difficulty =
         solvedCount < 5 ? 'easy' : solvedCount < 10 ? 'intermediate' : 'hard';
       const order: Difficulty[] =
@@ -85,7 +132,7 @@ export const RushMode: React.FC<RushModeProps> = ({
           : ['hard', 'intermediate', 'easy'];
 
       for (const diff of order) {
-        const pool = byDifficulty[diff];
+        const pool = filteredByDifficulty[diff];
         if (!pool || pool.length === 0) continue;
         if (queuesRef.current[diff].length === 0) {
           queuesRef.current[diff] = shuffle(pool);
@@ -102,26 +149,51 @@ export const RushMode: React.FC<RushModeProps> = ({
         return queuesRef.current[diff].pop()!;
       }
 
-      return allPuzzles[0];
+      return filteredPuzzles[0];
     },
-    [allPuzzles, byDifficulty]
+    [filteredByDifficulty, filteredPuzzles]
   );
 
   const endRun = useCallback(
     (reason: 'time' | 'lives', finalScore: number, finalMaxStreak: number) => {
+      if (finishedRef.current) return;
+      finishedRef.current = true;
+      const run = runRef.current;
+      const activeRange = runRangeRef.current;
+      const eligible = isLeaderboardEligibleRange(activeRange);
+      const rangeLabel = formatRankRange(activeRange);
+      if (eligible) {
+        const saved = saveRun({ ...run,
+          accuracy: run.attemptedCount ? run.solvedCount / run.attemptedCount : 0,
+          rankRange: rangeLabel,
+          finishedAt: new Date().toISOString() }, packId);
+        setSaveNotice(saved ? 'Run saved to Blitz Hall of Fame' : 'Could not save this run: local storage may be full or disabled.');
+        onUpdateRushBest(finalScore, finalMaxStreak);
+      } else {
+        setSaveNotice(`Custom range (${rangeLabel}) — unranked (not added to Hall of Fame).`);
+      }
       clearAdvanceTimer();
       setFinishReason(reason);
       setPhase('finished');
-      onUpdateRushBest(finalScore, finalMaxStreak);
     },
-    [clearAdvanceTimer, onUpdateRushBest]
+    [clearAdvanceTimer, onUpdateRushBest, packId]
   );
 
   const startRun = useCallback(() => {
+    if (!canStartRush) return;
     clearAdvanceTimer();
     queuesRef.current = { easy: [], intermediate: [], hard: [] };
     usedIdsRef.current = new Set();
+    runRangeRef.current = rankRange;
     const first = pickNextPuzzle(0);
+    const name = normalizeNickname(nickname);
+    setNickname(name);
+    rememberNickname(name);
+    runRef.current = { id: crypto.randomUUID(), nickname: name, score: 0, solvedCount: 0, attemptedCount: 0, hardSolved: 0, streakBest: 0 };
+    finishedRef.current = false;
+    attemptedRoundRef.current = -1;
+    setSolvedCount(0);
+    setSaveNotice('');
     setLives(INITIAL_LIVES);
     setTimeLeft(RUSH_DURATION_SEC);
     setScore(0);
@@ -130,7 +202,7 @@ export const RushMode: React.FC<RushModeProps> = ({
     setCurrentPuzzle(first);
     setRoundKey((k) => k + 1);
     setPhase('playing');
-  }, [clearAdvanceTimer, pickNextPuzzle]);
+  }, [canStartRush, clearAdvanceTimer, pickNextPuzzle, nickname, rankRange]);
 
   // Timer tick
   useEffect(() => {
@@ -172,29 +244,37 @@ export const RushMode: React.FC<RushModeProps> = ({
   }, [clearAdvanceTimer, onHudChange]);
 
   const handleSolved = useCallback(
-    (puzzle: Puzzle, usedSolution: boolean) => {
-      if (phase !== 'playing') return;
+    (puzzle: Puzzle, usedSolution: boolean, cleanFirstTry: boolean) => {
+      if (phase !== 'playing' || finishedRef.current) return;
       if (usedSolution) return;
-      const nextScore = score + 1;
-      const nextStreak = streak + 1;
+      const nextStreak = cleanFirstTry ? streak + 1 : 0;
+      const nextScore = score + runPoints(puzzle.difficulty, nextStreak);
       const nextMax = Math.max(maxStreak, nextStreak);
+      const nextSolvedCount = solvedCount + 1;
+      runRef.current.score = nextScore;
+      runRef.current.solvedCount = nextSolvedCount;
+      runRef.current.streakBest = nextMax;
+      if (puzzle.difficulty === 'hard') runRef.current.hardSolved += 1;
+      setSolvedCount(nextSolvedCount);
       setScore(nextScore);
       setStreak(nextStreak);
       setMaxStreak(nextMax);
       onPuzzleSolved(puzzle.id);
-      onUpdateRushBest(nextScore, nextMax);
+      if (isLeaderboardEligibleRange(runRangeRef.current)) {
+        onUpdateRushBest(nextScore, nextMax);
+      }
 
       clearAdvanceTimer();
       advanceTimerRef.current = window.setTimeout(() => {
-        setCurrentPuzzle(pickNextPuzzle(nextScore));
+        setCurrentPuzzle(pickNextPuzzle(nextSolvedCount));
         setRoundKey((k) => k + 1);
       }, 650);
     },
-    [clearAdvanceTimer, maxStreak, onPuzzleSolved, onUpdateRushBest, phase, pickNextPuzzle, score, streak]
+    [clearAdvanceTimer, maxStreak, onPuzzleSolved, onUpdateRushBest, phase, pickNextPuzzle, score, streak, solvedCount]
   );
 
   const handleWrong = useCallback(() => {
-    if (phase !== 'playing') return;
+    if (phase !== 'playing' || finishedRef.current) return;
     const nextLives = Math.max(0, lives - 1);
     setLives(nextLives);
     setStreak(0);
@@ -208,23 +288,35 @@ export const RushMode: React.FC<RushModeProps> = ({
     }
 
     advanceTimerRef.current = window.setTimeout(() => {
-      setCurrentPuzzle(pickNextPuzzle(score));
+      setCurrentPuzzle(pickNextPuzzle(solvedCount));
       setRoundKey((k) => k + 1);
     }, 1100);
-  }, [clearAdvanceTimer, endRun, lives, maxStreak, phase, pickNextPuzzle, score]);
+  }, [clearAdvanceTimer, endRun, lives, maxStreak, phase, pickNextPuzzle, score, solvedCount]);
 
   const handleManualNext = useCallback(() => {
     if (phase !== 'playing') return;
     clearAdvanceTimer();
-    setCurrentPuzzle(pickNextPuzzle(score));
+    setStreak(0);
+    setCurrentPuzzle(pickNextPuzzle(solvedCount));
     setRoundKey((k) => k + 1);
-  }, [clearAdvanceTimer, phase, pickNextPuzzle, score]);
+  }, [clearAdvanceTimer, phase, pickNextPuzzle, solvedCount]);
 
   const tierLabel = useMemo(() => {
-    if (score < 5) return 'Easy';
-    if (score < 10) return 'Intermediate';
+    if (solvedCount < 5) return 'Easy';
+    if (solvedCount < 10) return 'Intermediate';
     return 'Hard';
-  }, [score]);
+  }, [solvedCount]);
+
+  const nicknameInput = (
+    <label className="mt-4 block text-left text-sm font-semibold text-stone-700">
+      Nickname
+      <input value={nickname} maxLength={24} placeholder="Anonymous Stone"
+        onChange={event => setNickname(event.target.value)}
+        className="mt-1 min-h-[44px] w-full min-w-0 rounded-xl border border-stone-300 bg-white px-3 text-base"
+        autoComplete="off" />
+      <span className="mt-1 block text-xs font-normal text-stone-500">1–24 characters · Stored on this device only</span>
+    </label>
+  );
 
   if (phase === 'ready') {
     return (
@@ -256,11 +348,20 @@ export const RushMode: React.FC<RushModeProps> = ({
             </div>
           </div>
 
+          {nicknameInput}
+          <RankRangeSelector
+            value={rankRange}
+            onChange={handleRankRangeChange}
+            availableCount={filteredPuzzles.length}
+            minRequired={RUSH_MIN_PUZZLES}
+            showFairnessNote
+          />
+          <p className="mt-2 text-xs text-stone-600">Points: Easy 1 · Intermediate 3 · Hard 5. +1 every 5 consecutive first-try solves.</p>
           <button
             type="button"
             onClick={startRun}
-            disabled={allPuzzles.length === 0}
-            className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-6 text-base font-bold text-white shadow-sm transition hover:bg-stone-800 active:bg-stone-950 disabled:opacity-50"
+            disabled={!canStartRush}
+            className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-6 text-base font-bold text-white shadow-sm transition hover:bg-stone-800 active:bg-stone-950 disabled:opacity-50"
           >
             <Play className="h-5 w-5" />
             Start Puzzle Rush
@@ -277,7 +378,8 @@ export const RushMode: React.FC<RushModeProps> = ({
   }
 
   if (phase === 'finished') {
-    const isNewBest = score > 0 && score >= progress.rushBestScore;
+    const wasEligible = isLeaderboardEligibleRange(runRangeRef.current);
+    const isNewBest = wasEligible && score > 0 && score >= progress.rushBestScore;
     return (
       <div className="mx-auto flex w-full max-w-lg flex-col items-center px-4 py-8">
         <div className="animate-subtle-pop w-full rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-sm">
@@ -308,10 +410,21 @@ export const RushMode: React.FC<RushModeProps> = ({
             </div>
           </div>
 
+          <p role="status" className="mt-4 text-sm text-stone-600">{saveNotice}</p>
+          <p className="mt-2 text-sm text-stone-600">{solvedCount}/{runRef.current.attemptedCount} solved · {Math.round((runRef.current.attemptedCount ? solvedCount / runRef.current.attemptedCount : 0) * 100)}% accuracy</p>
+          {nicknameInput}
+          <RankRangeSelector
+            value={rankRange}
+            onChange={handleRankRangeChange}
+            availableCount={filteredPuzzles.length}
+            minRequired={RUSH_MIN_PUZZLES}
+            showFairnessNote
+          />
           <button
             type="button"
             onClick={startRun}
-            className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-6 text-base font-bold text-white transition hover:bg-stone-800 active:bg-stone-950"
+            disabled={!canStartRush}
+            className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-6 text-base font-bold text-white transition hover:bg-stone-800 active:bg-stone-950 disabled:opacity-50"
           >
             <RotateCcw className="h-5 w-5" />
             Play Again
@@ -372,7 +485,8 @@ export const RushMode: React.FC<RushModeProps> = ({
     <PuzzleRunner
       key={`${currentPuzzle.id}-${roundKey}`}
       puzzle={currentPuzzle}
-      puzzleIndexLabel={`Tier: ${tierLabel} · #${score + 1}`}
+      sourceMode="rush"
+      puzzleIndexLabel={`Tier: ${tierLabel} · ${formatRankRange(runRangeRef.current)} · #${solvedCount + 1}`}
       soundEnabled={soundEnabled}
       showCoords={showCoords}
       onToggleSound={onToggleSound}
@@ -381,7 +495,6 @@ export const RushMode: React.FC<RushModeProps> = ({
       onWrong={handleWrong}
       onNext={handleManualNext}
       nextLabel="Skip"
-      hideShowSolution
       extraSideHeader={rushSideHeader}
     />
   );

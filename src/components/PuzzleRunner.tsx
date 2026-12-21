@@ -22,8 +22,15 @@ import {
 } from '../utils/goEngine';
 import { playStoneSound } from '../utils/sound';
 import { GobanBoard } from './GobanBoard';
+import { recordMiss, type SourceMode } from '../utils/studyVault';
 
 export type RunnerStatus = 'playing' | 'waiting_reply' | 'solved' | 'wrong' | 'showing_solution';
+
+const folderRanks = { easy: '~15k–10k', intermediate: '~9k–4k', hard: '~3k–3d+' };
+
+function rankLabel(puzzle: Puzzle): string {
+  return puzzle.aiRank ? `${puzzle.aiRank} (AI est.)` : folderRanks[puzzle.difficulty];
+}
 
 interface PuzzleRunnerProps {
   puzzle: Puzzle;
@@ -32,7 +39,8 @@ interface PuzzleRunnerProps {
   showCoords: boolean;
   onToggleSound: () => void;
   onToggleCoords: () => void;
-  onSolved?: (puzzle: Puzzle, usedSolution: boolean) => void;
+  onSolved?: (puzzle: Puzzle, usedSolution: boolean, cleanFirstTry: boolean) => void;
+  sourceMode?: SourceMode;
   onWrong?: (puzzle: Puzzle) => void;
   onNext?: () => void;
   nextLabel?: string;
@@ -76,6 +84,7 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
   hideShowSolution = false,
   allowSolveAfterRetry = false,
   extraSideHeader,
+  sourceMode,
 }) => {
   const [board, setBoard] = useState<BoardGrid>(() => createInitialBoard(puzzle));
   const [currentMoves, setCurrentMoves] = useState<PuzzleMoveNode[]>(puzzle.moves);
@@ -95,6 +104,7 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
 
   const timersRef = useRef<number[]>([]);
   const usedSolutionRef = useRef<boolean>(false);
+  const dirtyReviewRef = useRef(false);
 
   const clearTimers = useCallback(() => {
     for (const id of timersRef.current) {
@@ -104,6 +114,7 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
   }, []);
 
   const resetPuzzle = useCallback(() => {
+    dirtyReviewRef.current = true;
     clearTimers();
     setBoard(createInitialBoard(puzzle));
     setCurrentMoves(puzzle.moves);
@@ -127,6 +138,7 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
     setReportedOutcome(false);
     setIsCropped(true);
     resetPuzzle();
+    dirtyReviewRef.current = false;
     return clearTimers;
   }, [puzzle.id, resetPuzzle, clearTimers]);
 
@@ -177,7 +189,7 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
       if (soundEnabled) playStoneSound('solve');
       if (!reportedOutcome) {
         setReportedOutcome(true);
-        onSolved?.(puzzle, usedSolution);
+        onSolved?.(puzzle, usedSolution, !dirtyReviewRef.current && !usedSolutionRef.current);
       }
     },
     [onSolved, puzzle, reportedOutcome, soundEnabled, usedSolution]
@@ -275,6 +287,12 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
         return;
       }
 
+      const matched = currentMoves.find((m) => !m.pass && m.x === x && m.y === y);
+      if (puzzle.unlistedMoves === 'uncovered' && (!matched || matched.outcome === 'unknown')) {
+        setNotice('This legal move is not covered by the reviewed solution. No mistake counted.');
+        return;
+      }
+
       // Place player's stone immediately
       setBoard(res.board);
       setLastMove([x, y]);
@@ -290,8 +308,10 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
         playStoneSound(res.captured.length > 0 ? 'capture' : 'place');
       }
 
-      // Check matching move in current SGF tree
-      const matched = currentMoves.find((m) => !m.pass && m.x === x && m.y === y);
+      if (!matched || matched.outcome !== 'right') {
+        dirtyReviewRef.current = true;
+        if (sourceMode) recordMiss(puzzle, sourceMode);
+      }
 
       if (!matched) {
         // Off-tree move counts as wrong
@@ -350,10 +370,17 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
       schedule,
       soundEnabled,
       status,
+      sourceMode,
+      puzzle,
     ]
   );
 
   const handleShowSolution = useCallback(() => {
+    dirtyReviewRef.current = true;
+    if (status !== 'solved' && !usedSolutionRef.current) {
+      if (sourceMode) recordMiss(puzzle, sourceMode);
+      if (!reportedOutcome) onWrong?.(puzzle);
+    }
     clearTimers();
     usedSolutionRef.current = true;
     setUsedSolution(true);
@@ -410,7 +437,7 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
         }
       }, 420 * (idx + 1));
     });
-  }, [clearTimers, puzzle, schedule, soundEnabled]);
+  }, [clearTimers, puzzle, schedule, soundEnabled, sourceMode, status, reportedOutcome, onWrong]);
 
   // Desktop keyboard shortcuts: R (retry), N (next), C (crop toggle)
   useEffect(() => {
@@ -462,7 +489,7 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex max-w-[55%] flex-wrap items-center justify-end gap-1.5">
             {(capturesTotal.B > 0 || capturesTotal.W > 0) && (
               <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
                 Cap B:{capturesTotal.B} W:{capturesTotal.W}
@@ -471,6 +498,7 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
             <span className="rounded-md bg-stone-200/80 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-stone-700">
               {puzzle.difficulty}
             </span>
+            <span className="text-right text-xs font-semibold text-stone-600">{rankLabel(puzzle)}</span>
           </div>
         </div>
 
@@ -556,8 +584,9 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
                 {puzzle.boardSize}×{puzzle.boardSize} board · {toMoveLabel}
               </p>
             </div>
-            <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold uppercase tracking-wide text-amber-900">
+            <span className="max-w-[50%] rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
               {puzzle.difficulty}
+              <span className="block">{rankLabel(puzzle)}</span>
             </span>
           </div>
 

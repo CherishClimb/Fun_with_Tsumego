@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
+  Archive,
+  Trophy,
   Calendar,
   CheckCircle2,
   ChevronLeft,
@@ -8,12 +10,12 @@ import {
   Heart,
   Info,
   Shuffle,
+  Swords,
   Timer,
   Zap,
 } from 'lucide-react';
-import type { Difficulty, GameMode, Puzzle, PuzzleManifest, StoredProgress } from './utils/types';
+import type { Difficulty, GameMode, Puzzle, PuzzleManifest, PuzzlePackIndex, StoredProgress } from './utils/types';
 import {
-  loadAllPuzzles,
   loadProgress,
   markPuzzleSolved,
   recordDailyPuzzleOutcome,
@@ -24,6 +26,26 @@ import { PuzzleRunner } from './components/PuzzleRunner';
 import { RushMode } from './modes/RushMode';
 import { DailyMode } from './modes/DailyMode';
 import { CreditsModal } from './components/CreditsModal';
+import { PkResultModal } from './components/PkResultModal';
+import { StudyVaultMode } from './modes/StudyVaultMode';
+import { HallOfFameMode } from './modes/HallOfFameMode';
+import { PkMode } from './modes/PkMode';
+import { getVaultItems, subscribeVault } from './utils/studyVault';
+
+import { DEFAULT_PACK_ID, PACK_SELECTION_KEY } from './utils/packScope';
+import { loadPackIndex, loadPuzzlePack } from './utils/puzzlePacks';
+import { PackSelector } from './components/PackSelector';
+import {
+  dismissPendingPopup,
+  loadPkStore,
+  parseChallengeHash,
+  recordResolvedMatch,
+  type PkChallengePayload,
+  type PkDifficulty,
+  type PkMatchRecord,
+  type PkStore,
+} from './utils/pkChallenge';
+import type { RankRange } from './utils/rankScale';
 
 const DIFFICULTIES: { key: Difficulty; label: string }[] = [
   { key: 'easy', label: 'Easy' },
@@ -40,6 +62,14 @@ function formatClock(sec: number): string {
 
 export default function App() {
   const [mode, setMode] = useState<GameMode>('practice');
+  const [packId, setPackId] = useState(DEFAULT_PACK_ID);
+  const [packIndex, setPackIndex] = useState<PuzzlePackIndex | null>(null);
+  const [vaultCount, setVaultCount] = useState(() => getVaultItems().filter(p => !p.mastered).length);
+  useEffect(() => {
+    const refresh = () => setVaultCount(getVaultItems(packId).filter(p => !p.mastered).length);
+    refresh();
+    return subscribeVault(refresh, packId);
+  }, [packId]);
   const [difficulty, setDifficulty] = useState<Difficulty>('easy');
   const [practiceIndex, setPracticeIndex] = useState<number>(0);
 
@@ -53,8 +83,14 @@ export default function App() {
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [progress, setProgress] = useState<StoredProgress>(() => loadProgress());
+  const [progress, setProgress] = useState<StoredProgress>(() => loadProgress(DEFAULT_PACK_ID));
   const [creditsOpen, setCreditsOpen] = useState<boolean>(false);
+
+  const [pkStore, setPkStore] = useState<PkStore>(() => loadPkStore());
+  const [incomingInvite, setIncomingInvite] = useState<PkChallengePayload | null>(null);
+  const [activePopupMatch, setActivePopupMatch] = useState<PkMatchRecord | null>(null);
+  const [pkPrefill, setPkPrefill] = useState<{ difficulty: PkDifficulty; count: number; rankRange?: RankRange } | null>(null);
+  const [shareToast, setShareToast] = useState<string>('');
 
   const [rushHud, setRushHud] = useState<{
     active: boolean;
@@ -72,28 +108,153 @@ export default function App() {
   });
 
   useEffect(() => {
-    let cancelled = false;
-    loadAllPuzzles()
-      .then((data) => {
-        if (cancelled) return;
-        setManifest(data.manifest);
-        setByDifficulty(data.byDifficulty);
-        setAllPuzzles(data.all);
-        if (data.byDifficulty.easy.length === 0) {
-          if (data.byDifficulty.intermediate.length > 0) setDifficulty('intermediate');
-          else if (data.byDifficulty.hard.length > 0) setDifficulty('hard');
-        }
-        setLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setLoadError(err instanceof Error ? err.message : 'Failed to load puzzles.');
-        setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+    if (!shareToast) return;
+    const id = window.setTimeout(() => setShareToast(''), 3800);
+    return () => window.clearTimeout(id);
+  }, [shareToast]);
+
+  const handleCopyText = useCallback((text: string, label: string) => {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => setShareToast(label),
+        () => setShareToast('Copy blocked — please copy the link manually.')
+      );
+      return;
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      setShareToast(label);
+    } catch {
+      setShareToast('Copy unavailable on this browser.');
+    }
   }, []);
+
+  const handleWeChatShare = useCallback(
+    (text: string) => {
+      handleCopyText(text, 'Copied! Open WeChat and paste to your friend.');
+    },
+    [handleCopyText]
+  );
+
+  // Detect async PK invite (#pk=...) or result link (#pkr=...) and queue return popup
+  useEffect(() => {
+    const processHash = () => {
+      const parsed = parseChallengeHash(window.location.hash);
+      if (!parsed) return;
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      if (parsed.kind === 'invite') {
+        setIncomingInvite(parsed.payload);
+        setMode('pk');
+      } else {
+        setPkStore((prev) => {
+          const { store: next, record } = recordResolvedMatch(prev, parsed.payload, 'creator', true);
+          setActivePopupMatch(record);
+          return next;
+        });
+        setMode('pk');
+      }
+    };
+    processHash();
+    window.addEventListener('hashchange', processHash);
+    return () => window.removeEventListener('hashchange', processHash);
+  }, []);
+
+  // Automatically show unread winner/loser return popup on return to the page
+  useEffect(() => {
+    if (activePopupMatch || loading || incomingInvite) return;
+    const nextId = pkStore.pendingPopupIds[0];
+    if (!nextId) return;
+    const found = pkStore.matches.find((m) => m.id === nextId && m.outcome && m.opponent);
+    if (found) setActivePopupMatch(found);
+  }, [activePopupMatch, incomingInvite, loading, pkStore]);
+
+  const handleCloseResultModal = useCallback(() => {
+    if (activePopupMatch) {
+      setPkStore((prev) => dismissPendingPopup(prev, activePopupMatch.id));
+    }
+    setActivePopupMatch(null);
+  }, [activePopupMatch]);
+
+  const handlePkAgain = useCallback(
+    (diff: PkDifficulty, count: number, rankRange?: RankRange) => {
+      if (activePopupMatch) {
+        setPkStore((prev) => dismissPendingPopup(prev, activePopupMatch.id));
+      }
+      setActivePopupMatch(null);
+      setIncomingInvite(null);
+      setPkPrefill({ difficulty: diff, count, rankRange });
+      setMode('pk');
+    },
+    [activePopupMatch]
+  );
+
+  const unreadPkCount = pkStore.pendingPopupIds.length;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadPackIndex(controller.signal).then(index => {
+      if (controller.signal.aborted) return;
+      let saved: string | null = null;
+      try { saved = localStorage.getItem(PACK_SELECTION_KEY); } catch { /* Optional preference. */ }
+      setPackId(index.packs.some(p => p.id === saved) ? saved! : index.defaultPackId);
+      setPackIndex(index);
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) { setLoadError(error instanceof Error ? error.message : 'Failed to load packs.'); setLoading(false); }
+    });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const pack = packIndex?.packs.find(p => p.id === packId);
+    if (!pack) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError(null);
+    loadPuzzlePack(pack, controller.signal).then(data => {
+      if (controller.signal.aborted) return;
+      setManifest(data.manifest);
+      setByDifficulty(data.byDifficulty);
+      setAllPuzzles(data.all);
+      setProgress(loadProgress(packId));
+      setPracticeIndex(0);
+      setDifficulty(data.byDifficulty.easy.length ? 'easy' : data.byDifficulty.intermediate.length ? 'intermediate' : 'hard');
+      setLoading(false);
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) { setLoadError(error instanceof Error ? error.message : 'Failed to load puzzles.'); setLoading(false); }
+    });
+    return () => controller.abort();
+  }, [packIndex, packId]);
+
+  const activePack = packIndex?.packs.find(p => p.id === packId);
+  function selectPack(id: string) {
+    if (rushHud.active || id === packId || !packIndex?.packs.some(p => p.id === id)) return;
+    setLoading(true);
+    setLoadError(null);
+    setManifest(null);
+    setAllPuzzles([]);
+    setByDifficulty({ easy: [], intermediate: [], hard: [] });
+    setPackId(id);
+    try { localStorage.setItem(PACK_SELECTION_KEY, id); } catch { /* Keep selection in memory. */ }
+  }
+
+  useEffect(() => {
+    if ((incomingInvite || activePopupMatch) && packIndex?.packs.some(p => p.id === DEFAULT_PACK_ID)) {
+      selectPack(DEFAULT_PACK_ID);
+    }
+  }, [incomingInvite, activePopupMatch, packIndex]);
+  const pkPuzzles = useMemo(() => allPuzzles.map(p => ({ ...p, id: p.localId ?? p.id })), [allPuzzles]);
+  const pkByDifficulty = useMemo(() => ({
+    easy: pkPuzzles.filter(p => p.difficulty === 'easy'),
+    intermediate: pkPuzzles.filter(p => p.difficulty === 'intermediate'),
+    hard: pkPuzzles.filter(p => p.difficulty === 'hard'),
+  }), [pkPuzzles]);
 
   const currentPracticePool = byDifficulty[difficulty];
   const currentPracticePuzzle = currentPracticePool[practiceIndex] ?? currentPracticePool[0] ?? null;
@@ -110,10 +271,10 @@ export default function App() {
         ...prev,
         settings: { ...prev.settings, soundEnabled: !prev.settings.soundEnabled },
       };
-      saveProgress(next);
+      saveProgress(next, packId);
       return next;
     });
-  }, []);
+  }, [packId]);
 
   const handleToggleCoords = useCallback(() => {
     setProgress((prev) => {
@@ -121,24 +282,24 @@ export default function App() {
         ...prev,
         settings: { ...prev.settings, showCoords: !prev.settings.showCoords },
       };
-      saveProgress(next);
+      saveProgress(next, packId);
       return next;
     });
-  }, []);
+  }, [packId]);
 
   const handlePuzzleSolved = useCallback((puzzleId: string) => {
-    setProgress((prev) => markPuzzleSolved(prev, puzzleId));
-  }, []);
+    setProgress((prev) => markPuzzleSolved(prev, puzzleId, packId));
+  }, [packId]);
 
   const handleUpdateRushBest = useCallback((score: number, maxStreak: number) => {
-    setProgress((prev) => recordRushScore(prev, score, maxStreak));
-  }, []);
+    setProgress((prev) => recordRushScore(prev, score, maxStreak, packId));
+  }, [packId]);
 
   const handleRecordDailyOutcome = useCallback(
     (puzzleId: string, solved: boolean, totalDailyCount: number) => {
-      setProgress((prev) => recordDailyPuzzleOutcome(prev, puzzleId, solved, totalDailyCount));
+      setProgress((prev) => recordDailyPuzzleOutcome(prev, puzzleId, solved, totalDailyCount, packId));
     },
-    []
+    [packId]
   );
 
   const handleRushHudChange = useCallback(
@@ -279,13 +440,16 @@ export default function App() {
           {/* Mode tabs inline on md+ */}
           <nav
             aria-label="Game modes"
-            className="hidden items-center gap-1 rounded-xl bg-stone-100 p-1 md:flex"
+            className="hidden items-center gap-1 rounded-xl bg-stone-100 p-1 lg:flex"
           >
             {(
               [
                 { id: 'practice', label: 'Practice', Icon: BookOpen },
                 { id: 'rush', label: 'Rush', Icon: Zap },
                 { id: 'daily', label: 'Daily', Icon: Calendar },
+                { id: 'pk', label: unreadPkCount > 0 ? `PK (${unreadPkCount})` : 'PK', Icon: Swords },
+                { id: 'vault', label: `Vault (${vaultCount})`, Icon: Archive },
+                { id: 'hall', label: 'Ranking', Icon: Trophy },
               ] as const
             ).map(({ id, label, Icon }) => {
               const active = mode === id;
@@ -294,7 +458,7 @@ export default function App() {
                   key={id}
                   type="button"
                   onClick={() => setMode(id)}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 text-sm font-semibold transition ${
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition ${
                     active
                       ? 'bg-white text-stone-900 shadow-xs'
                       : 'text-stone-600 hover:text-stone-900'
@@ -320,14 +484,21 @@ export default function App() {
           </button>
         </div>
 
+        {packIndex && <PackSelector packs={packIndex.packs} value={packId}
+          disabled={(mode === 'rush' && rushHud.active) || (mode === 'pk' && packId === DEFAULT_PACK_ID)}
+          disabledReason={mode === 'pk' ? 'Leave PK to switch packs.' : undefined} onChange={selectPack} />}
+
         {/* Mobile mode switcher row */}
-        <div className="border-t border-stone-100 px-2 py-1.5 md:hidden">
+        <div className="border-t border-stone-100 px-2 py-1.5 lg:hidden">
           <nav aria-label="Game modes" className="mx-auto grid max-w-[560px] grid-cols-3 gap-1.5">
             {(
               [
                 { id: 'practice', label: 'Practice', Icon: BookOpen },
                 { id: 'rush', label: 'Rush', Icon: Zap },
                 { id: 'daily', label: 'Daily', Icon: Calendar },
+                { id: 'pk', label: unreadPkCount > 0 ? `PK (${unreadPkCount})` : 'PK', Icon: Swords },
+                { id: 'vault', label: `Vault (${vaultCount})`, Icon: Archive },
+                { id: 'hall', label: 'Ranking', Icon: Trophy },
               ] as const
             ).map(({ id, label, Icon }) => {
               const active = mode === id;
@@ -336,7 +507,7 @@ export default function App() {
                   key={id}
                   type="button"
                   onClick={() => setMode(id)}
-                  className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition ${
+                  className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition ${
                     active
                       ? 'bg-stone-900 text-white shadow-xs'
                       : 'bg-stone-100 text-stone-700 active:bg-stone-200'
@@ -344,7 +515,7 @@ export default function App() {
                   aria-current={active ? 'page' : undefined}
                 >
                   <Icon className="h-4 w-4" />
-                  <span>{label}</span>
+                  <span className="truncate">{label}</span>
                 </button>
               );
             })}
@@ -393,8 +564,34 @@ export default function App() {
             <p className="font-bold">Could not load puzzle collection</p>
             <p className="mt-1 text-xs">{loadError}</p>
           </div>
+        ) : mode === 'pk' ? (
+          packId === DEFAULT_PACK_ID ? <PkMode
+            key={packId}
+            packId={packId}
+            allPuzzles={pkPuzzles}
+            byDifficulty={pkByDifficulty}
+            pkStore={pkStore}
+            onUpdateStore={setPkStore}
+            incomingInvite={incomingInvite}
+            onClearIncomingInvite={() => setIncomingInvite(null)}
+            onOpenMatchResult={(record) => setActivePopupMatch(record)}
+            prefillConfig={pkPrefill}
+            onClearPrefill={() => setPkPrefill(null)}
+            soundEnabled={progress.settings.soundEnabled}
+            showCoords={progress.settings.showCoords}
+            onToggleSound={handleToggleSound}
+            onToggleCoords={handleToggleCoords}
+            onWeChatShare={handleWeChatShare}
+            onCopyText={handleCopyText}
+          /> : <p className="mx-auto max-w-md rounded-xl bg-white p-4 text-sm">Existing PK challenge links use the GoGameGuru collection. Select that pack to play PK.</p>
+        ) : mode === 'vault' ? (
+          <StudyVaultMode key={packId} packId={packId} allPuzzles={allPuzzles}
+            soundEnabled={progress.settings.soundEnabled} showCoords={progress.settings.showCoords}
+            onToggleSound={handleToggleSound} onToggleCoords={handleToggleCoords} />
+        ) : mode === 'hall' ? (
+          <HallOfFameMode key={packId} packId={packId} />
         ) : mode === 'rush' ? (
-          <RushMode
+          <RushMode key={packId} packId={packId}
             byDifficulty={byDifficulty}
             allPuzzles={allPuzzles}
             progress={progress}
@@ -407,7 +604,7 @@ export default function App() {
             onHudChange={handleRushHudChange}
           />
         ) : mode === 'daily' ? (
-          <DailyMode
+          <DailyMode key={packId} packId={packId}
             allPuzzles={allPuzzles}
             progress={progress}
             soundEnabled={progress.settings.soundEnabled}
@@ -426,6 +623,7 @@ export default function App() {
             <PuzzleRunner
               key={`practice-${currentPracticePuzzle.id}`}
               puzzle={currentPracticePuzzle}
+              sourceMode="practice"
               puzzleIndexLabel={`#${practiceIndex + 1}`}
               soundEnabled={progress.settings.soundEnabled}
               showCoords={progress.settings.showCoords}
@@ -442,18 +640,19 @@ export default function App() {
           </div>
         ) : (
           <div className="mx-auto max-w-md rounded-2xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-600 shadow-sm">
-            No puzzles found in this difficulty. Drop SGF files into{' '}
-            <code className="rounded bg-stone-100 px-1.5 py-0.5">data/sgf/{difficulty}/</code> and run{' '}
-            <code className="rounded bg-stone-100 px-1.5 py-0.5">npm run build:puzzles</code>.
+            No puzzles are available for this difficulty in {activePack?.title ?? 'this pack'}. Choose another difficulty or puzzle pack.
           </div>
         )}
       </main>
 
+      {activePack && <p className="mx-auto max-w-5xl break-words px-4 pb-3 text-center text-xs text-stone-600">
+        Active pack: {activePack.title} · {activePack.attribution?.source ?? activePack.title} · {activePack.license}
+      </p>}
       {/* Persistent Visible Attribution Footer (every screen) */}
       <footer className="border-t border-stone-200 bg-white/80 px-4 pt-4 pb-24 text-center text-xs text-stone-600 lg:pb-4">
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 sm:flex-row sm:text-left">
           <p className="leading-relaxed">
-            Problems by{' '}
+            Included GoGameGuru collection by{' '}
             <strong className="font-semibold text-stone-800">
               GoGameGuru (Younggil An &amp; David Ormerod)
             </strong>
@@ -492,10 +691,28 @@ export default function App() {
       </footer>
 
       <CreditsModal
+        pack={activePack}
         open={creditsOpen}
         onClose={() => setCreditsOpen(false)}
         totalPuzzles={manifest?.totalPuzzles ?? allPuzzles.length}
       />
+      <PkResultModal
+        record={activePopupMatch}
+        onClose={handleCloseResultModal}
+        onPkAgain={handlePkAgain}
+        onWeChatShare={handleWeChatShare}
+        onCopyText={handleCopyText}
+      />
+
+      {shareToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="animate-subtle-pop fixed left-1/2 top-20 z-50 w-[min(92vw,360px)] -translate-x-1/2 rounded-xl bg-stone-900 px-4 py-2.5 text-center text-xs font-semibold text-amber-200 shadow-lg"
+        >
+          {shareToast}
+        </div>
+      )}
     </div>
   );
 }

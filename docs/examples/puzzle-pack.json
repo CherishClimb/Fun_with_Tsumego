@@ -1,0 +1,9 @@
+[
+  {
+    "id": "capture-001", "difficulty": "easy", "title": "Capture the white stone",
+    "source": "Original format example, not a collection puzzle", "boardSize": 9,
+    "playerToMove": "B", "comment": "Black to capture.",
+    "blackStones": [[2, 0], [1, 1]], "whiteStones": [[1, 0]],
+    "moves": [{"color": "B", "x": 0, "y": 0, "outcome": "right", "children": []}]
+  }
+]

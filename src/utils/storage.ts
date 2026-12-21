@@ -1,4 +1,6 @@
-import type { Difficulty, Puzzle, PuzzleManifest, StoredProgress } from './types';
+import type { Puzzle, StoredProgress } from './types';
+import { DEFAULT_PACK_ID, packStorageKey, readPackStorage, scopedPuzzleId } from './packScope';
+export { loadAllPuzzles } from './puzzlePacks';
 
 const STORAGE_KEY = 'fun_with_tsumego_progress_v1';
 
@@ -36,10 +38,11 @@ const DEFAULT_PROGRESS: StoredProgress = {
   },
 };
 
-export function loadProgress(): StoredProgress {
+export function loadProgress(packId = DEFAULT_PACK_ID): StoredProgress {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return structuredClone(DEFAULT_PROGRESS);
+    const { raw, legacy } = readPackStorage(STORAGE_KEY, packId);
+    const ids = (v: unknown): string[] => Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string').map(id => legacy ? scopedPuzzleId(packId, id) : id) : [];
+    if (!raw) return { ...structuredClone(DEFAULT_PROGRESS), dailyProgress: { date: getTodayDateKey(), solvedIds: [], failedIds: [] } };
     const parsed = JSON.parse(raw) as Partial<StoredProgress>;
     const today = getTodayDateKey();
     const dailyProgress =
@@ -47,16 +50,16 @@ export function loadProgress(): StoredProgress {
         ? {
             date: today,
             solvedIds: Array.isArray(parsed.dailyProgress.solvedIds)
-              ? parsed.dailyProgress.solvedIds
+              ? ids(parsed.dailyProgress.solvedIds)
               : [],
             failedIds: Array.isArray(parsed.dailyProgress.failedIds)
-              ? parsed.dailyProgress.failedIds
+              ? ids(parsed.dailyProgress.failedIds)
               : [],
           }
         : { date: today, solvedIds: [], failedIds: [] };
 
     return {
-      solvedIds: Array.isArray(parsed.solvedIds) ? parsed.solvedIds : [],
+      solvedIds: ids(parsed.solvedIds),
       rushBestScore: typeof parsed.rushBestScore === 'number' ? parsed.rushBestScore : 0,
       rushBestStreak: typeof parsed.rushBestStreak === 'number' ? parsed.rushBestStreak : 0,
       dailyCompletedDates: Array.isArray(parsed.dailyCompletedDates)
@@ -70,39 +73,40 @@ export function loadProgress(): StoredProgress {
       },
     };
   } catch {
-    return structuredClone(DEFAULT_PROGRESS);
+    return { ...structuredClone(DEFAULT_PROGRESS), dailyProgress: { date: getTodayDateKey(), solvedIds: [], failedIds: [] } };
   }
 }
 
-export function saveProgress(progress: StoredProgress): void {
+export function saveProgress(progress: StoredProgress, packId = DEFAULT_PACK_ID): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+    localStorage.setItem(packStorageKey(STORAGE_KEY, packId), JSON.stringify(progress));
   } catch {
     // Ignore storage quota or privacy-mode errors gracefully
   }
 }
 
-export function markPuzzleSolved(progress: StoredProgress, puzzleId: string): StoredProgress {
+export function markPuzzleSolved(progress: StoredProgress, puzzleId: string, packId = DEFAULT_PACK_ID): StoredProgress {
   if (progress.solvedIds.includes(puzzleId)) return progress;
   const next: StoredProgress = {
     ...progress,
     solvedIds: [...progress.solvedIds, puzzleId],
   };
-  saveProgress(next);
+  saveProgress(next, packId);
   return next;
 }
 
 export function recordRushScore(
   progress: StoredProgress,
   score: number,
-  maxStreak: number
+  maxStreak: number,
+  packId = DEFAULT_PACK_ID
 ): StoredProgress {
   const next: StoredProgress = {
     ...progress,
     rushBestScore: Math.max(progress.rushBestScore, score),
     rushBestStreak: Math.max(progress.rushBestStreak, maxStreak),
   };
-  saveProgress(next);
+  saveProgress(next, packId);
   return next;
 }
 
@@ -110,7 +114,8 @@ export function recordDailyPuzzleOutcome(
   progress: StoredProgress,
   puzzleId: string,
   solved: boolean,
-  totalDailyCount: number
+  totalDailyCount: number,
+  packId = DEFAULT_PACK_ID
 ): StoredProgress {
   const today = getTodayDateKey();
   const base =
@@ -153,7 +158,7 @@ export function recordDailyPuzzleOutcome(
       failedIds,
     },
   };
-  saveProgress(next);
+  saveProgress(next, packId);
   return next;
 }
 
@@ -192,9 +197,9 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-export function selectDailyPuzzles(allPuzzles: Puzzle[], dateKey: string, count = 5): Puzzle[] {
+export function selectDailyPuzzles(allPuzzles: Puzzle[], dateKey: string, count = 5, packId = DEFAULT_PACK_ID): Puzzle[] {
   if (allPuzzles.length === 0) return [];
-  const rng = mulberry32(hashString(`fun_with_tsumego:${dateKey}`));
+  const rng = mulberry32(hashString(`fun_with_tsumego:${dateKey}${packId === DEFAULT_PACK_ID ? '' : `:${packId}`}`));
   const pool = [...allPuzzles];
 
   // Fisher-Yates deterministic shuffle
@@ -209,39 +214,4 @@ export function selectDailyPuzzles(allPuzzles: Puzzle[], dateKey: string, count 
     selected.push(pool[i % pool.length]);
   }
   return selected;
-}
-
-export async function loadAllPuzzles(): Promise<{
-  manifest: PuzzleManifest;
-  byDifficulty: Record<Difficulty, Puzzle[]>;
-  all: Puzzle[];
-}> {
-  const manifestRes = await fetch('/puzzles/manifest.json');
-  if (!manifestRes.ok) {
-    throw new Error('Could not load puzzle manifest. Run npm run build:puzzles first.');
-  }
-  const manifest = (await manifestRes.json()) as PuzzleManifest;
-  const difficulties: Difficulty[] = ['easy', 'intermediate', 'hard'];
-  const byDifficulty: Record<Difficulty, Puzzle[]> = {
-    easy: [],
-    intermediate: [],
-    hard: [],
-  };
-
-  await Promise.all(
-    difficulties.map(async (diff) => {
-      const entry = manifest.difficulties[diff];
-      if (!entry || entry.count === 0) {
-        byDifficulty[diff] = [];
-        return;
-      }
-      const res = await fetch(entry.file);
-      if (res.ok) {
-        byDifficulty[diff] = (await res.json()) as Puzzle[];
-      }
-    })
-  );
-
-  const all = [...byDifficulty.easy, ...byDifficulty.intermediate, ...byDifficulty.hard];
-  return { manifest, byDifficulty, all };
 }

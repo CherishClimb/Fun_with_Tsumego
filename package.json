@@ -9,7 +9,9 @@
     "dev": "vite",
     "build:puzzles": "node scripts/sgf-to-json.mjs",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node scripts/test-local-features.mjs && node scripts/test-packs.mjs && node scripts/test-pk.mjs && node scripts/test-rank-scale.mjs",
+    "check:packs": "node scripts/check-packs.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

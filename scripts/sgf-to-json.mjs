@@ -10,6 +10,7 @@
  */
 
 import fs from 'node:fs';
+import { writeLegacyPack } from './lib/pack-manifest.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -606,8 +607,7 @@ function main() {
     );
   }
 
-  const manifestPath = path.join(OUT_DIR, 'manifest.json');
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+  writeLegacyPack(OUT_DIR, manifest);
   console.log('----------------------------------');
   console.log(
     `Total: ${manifest.totalPuzzles} puzzle(s) parsed, ${manifest.totalSkipped} skipped.`

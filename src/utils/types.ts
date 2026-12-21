@@ -2,7 +2,7 @@ export type Color = 'B' | 'W';
 
 export type Difficulty = 'easy' | 'intermediate' | 'hard';
 
-export type GameMode = 'practice' | 'rush' | 'daily';
+export type GameMode = 'practice' | 'rush' | 'daily' | 'pk' | 'vault' | 'hall';
 
 export type Point = [number, number];
 
@@ -20,6 +20,13 @@ export interface PuzzleMoveNode {
 }
 
 export interface Puzzle {
+  /** Runtime identity only; JSON IDs remain local to the pack. */
+  packId?: string;
+  unlistedMoves?: 'wrong' | 'uncovered';
+  localId?: string;
+  aiRank?: string;
+  aiScore?: number;
+  aiTaggedAt?: string;
   id: string;
   difficulty: Difficulty;
   title: string;
@@ -46,6 +53,7 @@ export interface PuzzleManifest {
       count: number;
       skipped: number;
       file: string;
+      fallbackFile?: string;
     }
   >;
   totalPuzzles: number;
@@ -84,4 +92,21 @@ export interface StoredProgress {
     soundEnabled: boolean;
     showCoords: boolean;
   };
+}
+
+export interface PuzzlePack {
+  id: string;
+  title: string;
+  license: string;
+  count: number;
+  path: string;
+  unlistedMoves?: 'wrong' | 'uncovered';
+  languages?: string[];
+  difficultyRange?: string | [string, string];
+  attribution?: { source: string; repoUrl?: string; licenseUrl?: string };
+}
+export interface PuzzlePackIndex {
+  schemaVersion: 2;
+  defaultPackId: string;
+  packs: PuzzlePack[];
 }

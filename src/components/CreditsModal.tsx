@@ -1,13 +1,15 @@
+import type { PuzzlePack } from '../utils/types';
 import React, { useEffect } from 'react';
 import { ExternalLink, ShieldCheck, X } from 'lucide-react';
 
 interface CreditsModalProps {
+  pack?: PuzzlePack;
   open: boolean;
   onClose: () => void;
   totalPuzzles: number;
 }
 
-export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose, totalPuzzles }) => {
+export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose, totalPuzzles, pack }) => {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -51,10 +53,16 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose, total
         </div>
 
         <div className="mt-4 space-y-4 text-sm leading-relaxed text-stone-700">
+          {pack && <div className="break-words rounded-xl border border-stone-200 bg-stone-50 p-3">
+            <h3 className="font-bold">Active pack: {pack.title}</h3>
+            <p>{pack.attribution?.source ?? pack.title} · {pack.license}</p>
+            {pack.attribution?.repoUrl && <a className="inline-flex min-h-[44px] items-center underline" href={pack.attribution.repoUrl} target="_blank" rel="noopener noreferrer">Pack source</a>}
+            {pack.attribution?.licenseUrl && <a className="ml-3 inline-flex min-h-[44px] items-center underline" href={pack.attribution.licenseUrl} target="_blank" rel="noopener noreferrer">Pack license</a>}
+          </div>}
           <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
             <h3 className="font-bold text-stone-900">Problem Collection Attribution</h3>
             <p className="mt-1">
-              Go / Weiqi problems are sourced from the{' '}
+              The included GoGameGuru problems are sourced from the{' '}
               <strong>GoGameGuru problem collection</strong> by{' '}
               <strong>Younggil An &amp; David Ormerod</strong>.
             </p>
@@ -90,6 +98,9 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose, total
             </p>
           </div>
 
+          <p className="text-xs text-stone-500">
+            Rank tags are AI-estimated approximations via KataGo, not official human ratings.
+          </p>
           <p className="text-xs text-stone-500">
             Tip for touch screens: tap an intersection once to preview a ghost stone, then tap the
             same intersection again to confirm your move. On desktop, hover previews and a single

@@ -12,3 +12,9 @@ public/puzzles/.cache
 *.log
 /tmp/
 /temp/
+__pycache__/
+*.pyc
+*.json.tmp
+/katago-tools/
+/tagged-puzzles.zip
+/models/

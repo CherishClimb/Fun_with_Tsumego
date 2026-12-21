@@ -5,6 +5,7 @@ import { getActiveDailyStreak, getTodayDateKey, selectDailyPuzzles } from '../ut
 import { PuzzleRunner } from '../components/PuzzleRunner';
 
 interface DailyModeProps {
+  packId: string;
   allPuzzles: Puzzle[];
   progress: StoredProgress;
   soundEnabled: boolean;
@@ -16,6 +17,7 @@ interface DailyModeProps {
 
 export const DailyMode: React.FC<DailyModeProps> = ({
   allPuzzles,
+  packId,
   progress,
   soundEnabled,
   showCoords,
@@ -25,8 +27,8 @@ export const DailyMode: React.FC<DailyModeProps> = ({
 }) => {
   const todayKey = useMemo(() => getTodayDateKey(), []);
   const dailyPuzzles = useMemo(
-    () => selectDailyPuzzles(allPuzzles, todayKey, 5),
-    [allPuzzles, todayKey]
+    () => selectDailyPuzzles(allPuzzles, todayKey, 5, packId),
+    [allPuzzles, todayKey, packId]
   );
 
   const [index, setIndex] = useState(0);
@@ -47,7 +49,7 @@ export const DailyMode: React.FC<DailyModeProps> = ({
   if (!currentPuzzle) {
     return (
       <div className="mx-auto max-w-md px-4 py-12 text-center text-sm text-stone-600">
-        No puzzles loaded yet. Run <code className="rounded bg-stone-200 px-1.5 py-0.5">npm run build:puzzles</code>.
+        This pack has no Daily puzzles available. Choose another puzzle pack.
       </div>
     );
   }
@@ -117,6 +119,7 @@ export const DailyMode: React.FC<DailyModeProps> = ({
       <PuzzleRunner
         key={`daily-${todayKey}-${index}-${currentPuzzle.id}`}
         puzzle={currentPuzzle}
+        sourceMode="daily"
         puzzleIndexLabel={`Daily ${index + 1}/${dailyPuzzles.length}`}
         soundEnabled={soundEnabled}
         showCoords={showCoords}
