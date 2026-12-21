@@ -6,6 +6,11 @@ dist/
 public/puzzles/.cache
 
 
+# Environment files (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
 # Temporary build output
 .vite/
 .vite-temp/
