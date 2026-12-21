@@ -100,6 +100,7 @@ export interface PuzzlePack {
   license: string;
   count: number;
   path: string;
+  storage?: 'asset' | 'local';
   unlistedMoves?: 'wrong' | 'uncovered';
   languages?: string[];
   difficultyRange?: string | [string, string];

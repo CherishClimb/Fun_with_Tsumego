@@ -14,7 +14,7 @@ import {
   Timer,
   Zap,
 } from 'lucide-react';
-import type { Difficulty, GameMode, Puzzle, PuzzleManifest, PuzzlePackIndex, StoredProgress } from './utils/types';
+import type { Difficulty, GameMode, Puzzle, PuzzleManifest, PuzzlePack, PuzzlePackIndex, StoredProgress } from './utils/types';
 import {
   loadProgress,
   markPuzzleSolved,
@@ -34,7 +34,9 @@ import { getVaultItems, subscribeVault } from './utils/studyVault';
 
 import { DEFAULT_PACK_ID, PACK_SELECTION_KEY } from './utils/packScope';
 import { loadPackIndex, loadPuzzlePack } from './utils/puzzlePacks';
+import { listCustomPacks, loadCustomPackData } from './utils/customPacks';
 import { PackSelector } from './components/PackSelector';
+import { PackImporterModal } from './components/PackImporterModal';
 import {
   dismissPendingPopup,
   loadPkStore,
@@ -64,6 +66,8 @@ export default function App() {
   const [mode, setMode] = useState<GameMode>('practice');
   const [packId, setPackId] = useState(DEFAULT_PACK_ID);
   const [packIndex, setPackIndex] = useState<PuzzlePackIndex | null>(null);
+  const [customPacks, setCustomPacks] = useState<PuzzlePack[]>([]);
+  const [importerOpen, setImporterOpen] = useState<boolean>(false);
   const [vaultCount, setVaultCount] = useState(() => getVaultItems().filter(p => !p.mastered).length);
   useEffect(() => {
     const refresh = () => setVaultCount(getVaultItems(packId).filter(p => !p.mastered).length);
@@ -231,11 +235,13 @@ export default function App() {
 
   useEffect(() => {
     const controller = new AbortController();
-    loadPackIndex(controller.signal).then(index => {
+    Promise.all([loadPackIndex(controller.signal), listCustomPacks().catch(() => [] as PuzzlePack[])]).then(([index, locals]) => {
       if (controller.signal.aborted) return;
       let saved: string | null = null;
       try { saved = localStorage.getItem(PACK_SELECTION_KEY); } catch { /* Optional preference. */ }
-      setPackId(index.packs.some(p => p.id === saved) ? saved! : index.defaultPackId);
+      const available = [...index.packs, ...locals];
+      setCustomPacks(locals);
+      setPackId(available.some(p => p.id === saved) ? saved! : index.defaultPackId);
       setPackIndex(index);
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) { setLoadError(error instanceof Error ? error.message : 'Failed to load packs.'); setLoading(false); }
@@ -243,13 +249,19 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
+  const allPacks = useMemo(
+    () => (packIndex ? [...packIndex.packs, ...customPacks] : customPacks),
+    [customPacks, packIndex]
+  );
+
   useEffect(() => {
-    const pack = packIndex?.packs.find(p => p.id === packId);
+    const pack = allPacks.find(p => p.id === packId);
     if (!pack) return;
     const controller = new AbortController();
     setLoading(true);
     setLoadError(null);
-    loadPuzzlePack(pack, controller.signal).then(data => {
+    const loader = pack.storage === 'local' ? loadCustomPackData(pack) : loadPuzzlePack(pack, controller.signal);
+    loader.then(data => {
       if (controller.signal.aborted) return;
       setManifest(data.manifest);
       setByDifficulty(data.byDifficulty);
@@ -262,11 +274,11 @@ export default function App() {
       if (!controller.signal.aborted) { setLoadError(error instanceof Error ? error.message : 'Failed to load puzzles.'); setLoading(false); }
     });
     return () => controller.abort();
-  }, [packIndex, packId]);
+  }, [allPacks, packId]);
 
-  const activePack = packIndex?.packs.find(p => p.id === packId);
+  const activePack = allPacks.find(p => p.id === packId);
   function selectPack(id: string) {
-    if (rushHud.active || id === packId || !packIndex?.packs.some(p => p.id === id)) return;
+    if (rushHud.active || id === packId || !allPacks.some(p => p.id === id)) return;
     setLoading(true);
     setLoadError(null);
     setManifest(null);
@@ -275,6 +287,24 @@ export default function App() {
     setPackId(id);
     try { localStorage.setItem(PACK_SELECTION_KEY, id); } catch { /* Keep selection in memory. */ }
   }
+
+  const handlePackSaved = useCallback((pack: PuzzlePack, openNow: boolean) => {
+    setCustomPacks(prev => [pack, ...prev.filter(p => p.id !== pack.id)]);
+    if (openNow) {
+      setPackId(pack.id);
+      try { localStorage.setItem(PACK_SELECTION_KEY, pack.id); } catch { /* Keep selection in memory. */ }
+    }
+    setShareToast(`Imported "${pack.title}" (${pack.count} puzzles)!`);
+  }, []);
+
+  const handlePackDeleted = useCallback((deletedId: string) => {
+    setCustomPacks(prev => prev.filter(p => p.id !== deletedId));
+    if (packId === deletedId && packIndex) {
+      setPackId(packIndex.defaultPackId);
+      try { localStorage.setItem(PACK_SELECTION_KEY, packIndex.defaultPackId); } catch { /* Optional */ }
+    }
+    setShareToast('Deleted local pack.');
+  }, [packId, packIndex]);
 
   useEffect(() => {
     if ((incomingInvite || activePopupMatch) && packIndex?.packs.some(p => p.id === DEFAULT_PACK_ID)) {
@@ -516,9 +546,11 @@ export default function App() {
           </button>
         </div>
 
-        {packIndex && <PackSelector packs={packIndex.packs} value={packId}
+        {packIndex && <PackSelector packs={allPacks} value={packId}
           disabled={(mode === 'rush' && rushHud.active) || (mode === 'pk' && packId === DEFAULT_PACK_ID)}
-          disabledReason={mode === 'pk' ? 'Leave PK to switch packs.' : undefined} onChange={selectPack} />}
+          disabledReason={mode === 'pk' ? 'Leave PK to switch packs.' : undefined}
+          onChange={selectPack}
+          onOpenImporter={() => setImporterOpen(true)} />}
 
         {/* Mobile mode switcher row */}
         <div className="border-t border-stone-100 px-2 py-1.5 lg:hidden">
@@ -727,6 +759,15 @@ export default function App() {
         open={creditsOpen}
         onClose={() => setCreditsOpen(false)}
         totalPuzzles={manifest?.totalPuzzles ?? allPuzzles.length}
+      />
+      <PackImporterModal
+        open={importerOpen}
+        onClose={() => setImporterOpen(false)}
+        builtInPackIds={packIndex?.packs.map(p => p.id) ?? [DEFAULT_PACK_ID]}
+        customPacks={customPacks}
+        onPackSaved={handlePackSaved}
+        onPackDeleted={handlePackDeleted}
+        onCopyText={handleCopyText}
       />
       <PkResultModal
         record={activePopupMatch}
