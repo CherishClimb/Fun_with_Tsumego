@@ -1,23 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  Check,
-  Copy,
   Download,
-  Mail,
-  MessageCircle,
-  RotateCcw,
   Share2,
   Trophy,
   X,
 } from 'lucide-react';
 import type { PkMatchRecord } from '../utils/pkChallenge';
 import {
-  buildEmailUrl,
   buildResultMessage,
   buildResultShortText,
   buildResultUrl,
-  buildWhatsAppUrl,
   formatDuration,
   formatTimeLimitLabel,
   getCreatorDisplayName,
@@ -26,7 +19,7 @@ import {
   isLocalShareHost,
   PRODUCTION_SHARE_URL,
 } from '../utils/pkChallenge';
-import { formatRankRange, type RankRange } from '../utils/rankScale';
+import type { RankRange } from '../utils/rankScale';
 import { renderPkResultCard, type RenderedResultCard } from '../utils/pkResultCard';
 
 interface PkResultModalProps {
@@ -49,7 +42,6 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
   totalTrophies,
   onClose,
   onBackToPkRoom,
-  onPkAgain,
   onWeChatShare,
   onCopyText,
 }) => {
@@ -121,11 +113,6 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
   const resultUrl = buildResultUrl(resultPayload, isLocalShareHost() ? PRODUCTION_SHARE_URL : undefined);
   const resultShortText = buildResultShortText(resultPayload);
   const resultMessage = buildResultMessage(resultPayload, resultUrl);
-  const subject = isWin
-    ? `PK Result: I won on Fun_with_Tsumego!`
-    : isLoss
-    ? `PK Result: You won! Rematch?`
-    : `PK Result: Draw on Fun_with_Tsumego!`;
 
   const handleShareCard = async () => {
     if (!card) {
@@ -223,7 +210,7 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
               <p className="text-xs text-stone-600">
                 {creatorName} ({record.creator.gaveUp ? 'Gave up' : `${getPlayerPoints(record.creator)} pts`}) vs{' '}
                 {record.opponent.name} ({record.opponent.gaveUp ? 'Gave up' : `${getPlayerPoints(record.opponent)} pts`}) ·{' '}
-                {formatRankRange(record.rankRange)} · {formatTimeLimitLabel(record.timeLimitSec)}
+                {formatTimeLimitLabel(record.timeLimitSec)}
               </p>
             </div>
           ) : (
@@ -235,7 +222,7 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
                 {record.creator.gaveUp && record.opponent.gaveUp
                   ? 'Both players gave up'
                   : `Identical score (${getPlayerPoints(record.creator)} pts) & time (${formatDuration(record.creator.timeMs)})`}{' '}
-                · {formatRankRange(record.rankRange)} · {formatTimeLimitLabel(record.timeLimitSec)}
+                · {formatTimeLimitLabel(record.timeLimitSec)}
               </p>
             </div>
           )}
@@ -277,32 +264,12 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
           )}
         </div>
 
-        {/* Primary CTA directly under the trophy card: Rematch + Back to PK Room */}
-        <div className="mt-3.5 flex flex-col gap-2 sm:flex-row">
-          <button
-            type="button"
-            onClick={() => onPkAgain(record.difficulty, record.puzzleIds.length, record.rankRange, record.timeLimitSec)}
-            className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-stone-900 px-4 text-sm font-bold text-white shadow-sm hover:bg-stone-800"
-          >
-            <RotateCcw className="h-4 w-4" />
-            Rematch (PK Again)
-          </button>
-          <button
-            type="button"
-            onClick={onBackToPkRoom}
-            className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-stone-50 px-4 text-sm font-bold text-stone-800 hover:bg-stone-100"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            PK Room
-          </button>
-        </div>
-
-        {/* Share Card & Save PNG row */}
-        <div className="mt-2 grid grid-cols-2 gap-2">
+        {/* Simplified actions: Share Card, Save PNG, Back to PK Room */}
+        <div className="mt-3.5 grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={handleShareCard}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3 text-sm font-bold text-white hover:bg-amber-700"
+            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#b83227] px-3 text-sm font-bold text-white shadow-xs hover:bg-[#9c2920]"
           >
             <Share2 className="h-4 w-4" />
             Share Card
@@ -311,48 +278,21 @@ export const PkResultModal: React.FC<PkResultModalProps> = ({
             type="button"
             onClick={handleDownloadCard}
             disabled={!card}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 text-sm font-bold text-stone-800 hover:bg-stone-50 disabled:opacity-45"
+            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-3 text-sm font-bold text-stone-800 hover:bg-stone-50 disabled:opacity-45"
           >
             <Download className="h-4 w-4" />
             Save PNG
           </button>
         </div>
 
-        {/* Direct app handoffs */}
-        <div className="mt-2 grid grid-cols-4 gap-1.5">
-          <a
-            href={buildWhatsAppUrl(resultMessage)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] flex-col items-center justify-center rounded-xl bg-emerald-600 px-1 text-[11px] font-bold text-white hover:bg-emerald-700"
-          >
-            <MessageCircle className="h-4 w-4" />
-            <span>WhatsApp</span>
-          </a>
-          <button
-            type="button"
-            onClick={() => onWeChatShare(resultShortText, resultUrl)}
-            className="inline-flex min-h-[44px] flex-col items-center justify-center rounded-xl bg-green-700 px-1 text-[11px] font-bold text-white hover:bg-green-800"
-          >
-            <Check className="h-4 w-4" />
-            <span>WeChat</span>
-          </button>
-          <a
-            href={buildEmailUrl(subject, resultMessage)}
-            className="inline-flex min-h-[44px] flex-col items-center justify-center rounded-xl bg-sky-600 px-1 text-[11px] font-bold text-white hover:bg-sky-700"
-          >
-            <Mail className="h-4 w-4" />
-            <span>Email</span>
-          </a>
-          <button
-            type="button"
-            onClick={() => onCopyText(resultMessage, 'Result invite copied!')}
-            className="inline-flex min-h-[44px] flex-col items-center justify-center rounded-xl border border-stone-300 bg-white px-1 text-[11px] font-bold text-stone-800 hover:bg-stone-50"
-          >
-            <Copy className="h-4 w-4" />
-            <span>Copy</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onBackToPkRoom}
+          className="mt-2 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-stone-300 bg-stone-50 px-4 text-sm font-bold text-stone-800 hover:bg-stone-100"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to PK Room
+        </button>
 
         <p className="mt-2.5 text-[11px] text-stone-500">
           Trophies are saved locally on this device (no login required).
