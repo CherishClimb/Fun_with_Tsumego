@@ -5,7 +5,6 @@ import {
   getDocs,
   limit,
   onSnapshot,
-  orderBy,
   query,
   runTransaction,
   setDoc,
@@ -505,9 +504,7 @@ export async function fetchLeaderboard(packId: string, maxItems = 25): Promise<{
       const q = query(
         collection(services.db, 'leaderboard'),
         where('packId', '==', packId),
-        orderBy('score', 'desc'),
-        orderBy('timeUsedSec', 'asc'),
-        limit(maxItems)
+        limit(100)
       );
       const snap = await getDocs(q);
       const rows: LeaderboardEntry[] = snap.docs.map((d) => ({
@@ -515,7 +512,7 @@ export async function fetchLeaderboard(packId: string, maxItems = 25): Promise<{
         id: d.id,
         source: 'firestore',
       }));
-      return { entries: sortLeaderboardEntries(rows), source: 'firestore' };
+      return { entries: sortLeaderboardEntries(rows).slice(0, maxItems), source: 'firestore' };
     } catch {
       // Gracefully fall back to local entries if Firestore query/index unavailable
     }

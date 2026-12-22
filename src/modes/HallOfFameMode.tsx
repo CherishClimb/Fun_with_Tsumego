@@ -169,6 +169,8 @@ export function HallOfFameMode({ packId }: { packId: string }) {
             ? 'Easy: 1 · Med: 3 · Hard: 5 pts (+1 every 5-solve streak). Only All-rank runs qualify for this standard leaderboard.'
             : cloudSource === 'firestore'
             ? 'Shared challenge scores synced via Cloud Firestore (no account required).'
+            : firebaseOn
+            ? 'Could not reach Cloud Firestore leaderboard right now — showing local scores.'
             : 'Showing local PK leaderboard scores. Set VITE_FIREBASE_* env vars to share globally.'}
         </p>
 
