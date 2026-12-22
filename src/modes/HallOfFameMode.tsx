@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Award, Cloud, HardDrive, Medal, Trophy } from 'lucide-react';
-import { clearRuns, getNickname, getRuns } from '../utils/hallOfFame';
+import { Award, Cloud, Crown, HardDrive, Medal, Trophy, Zap } from 'lucide-react';
+import { getNickname } from '../utils/hallOfFame';
 import {
+  fetchChallengeKings,
   fetchLeaderboard,
   getCurrentPlayerIdSync,
   isLiveFirestoreEnabled,
+  type ChallengeKingEntry,
   type LeaderboardEntry,
 } from '../services/pkService';
 
@@ -75,41 +77,37 @@ function RankBadge({ rank }: { rank: number }) {
 }
 
 export function HallOfFameMode({ packId }: { packId: string }) {
-  const [tab, setTab] = useState<'local' | 'shared'>(() =>
-    isLiveFirestoreEnabled() ? 'shared' : 'local'
-  );
-  const [runs, setRuns] = useState(() => getRuns(packId));
-  const [cloudEntries, setCloudEntries] = useState<LeaderboardEntry[]>([]);
-  const [cloudSource, setCloudSource] = useState<'firestore' | 'local'>('local');
-  const [loadingCloud, setLoadingCloud] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [tab, setTab] = useState<'kings' | 'knackers'>('kings');
+  const [kings, setKings] = useState<ChallengeKingEntry[]>([]);
+  const [kingsSource, setKingsSource] = useState<'firestore' | 'local'>('local');
+  const [knackers, setKnackers] = useState<LeaderboardEntry[]>([]);
+  const [knackersSource, setKnackersSource] = useState<'firestore' | 'local'>('local');
+  const [loading, setLoading] = useState(true);
 
   const myNickname = getNickname().trim().toLowerCase();
   const myPlayerId = getCurrentPlayerIdSync();
   const firebaseOn = isLiveFirestoreEnabled();
 
   useEffect(() => {
-    setRuns(getRuns(packId));
-  }, [packId]);
-
-  useEffect(() => {
-    if (tab !== 'shared') return;
     let cancelled = false;
-    setLoadingCloud(true);
-    fetchLeaderboard(packId, 25)
-      .then((res) => {
-        if (!cancelled) {
-          setCloudEntries(res.entries);
-          setCloudSource(res.source);
-        }
+    setLoading(true);
+    Promise.all([fetchChallengeKings(packId, 25), fetchLeaderboard(packId, 25)])
+      .then(([kRes, sRes]) => {
+        if (cancelled) return;
+        setKings(kRes.entries);
+        setKingsSource(kRes.source);
+        setKnackers(sRes.entries);
+        setKnackersSource(sRes.source);
       })
       .finally(() => {
-        if (!cancelled) setLoadingCloud(false);
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [packId, tab]);
+  }, [packId]);
+
+  const activeSource = tab === 'kings' ? kingsSource : knackersSource;
 
   return (
     <section className="mx-auto w-full max-w-2xl min-w-0 space-y-3 px-1" aria-labelledby="hall-title">
@@ -117,8 +115,8 @@ export function HallOfFameMode({ packId }: { packId: string }) {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h1 id="hall-title" className="flex items-center gap-2 text-xl font-extrabold text-stone-900">
-              <Trophy className="h-5 w-5 text-amber-600" />
-              Blitz Hall of Fame
+              <Crown className="h-5 w-5 text-amber-600" />
+              PK Hall of Fame
             </h1>
             <p className="mt-0.5 text-xs text-stone-600">
               Top 3 podium: <strong className="text-amber-700">Gold</strong> ·{' '}
@@ -138,82 +136,73 @@ export function HallOfFameMode({ packId }: { packId: string }) {
           </span>
         </div>
 
-        {/* Mode toggle: Blitz Local vs Shared PK Leaderboard */}
-        <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-stone-100 p-1" role="tablist" aria-label="Leaderboard scope">
+        {/* Two PK leaderboards: Challenge Kings (Wins) & Problem Knackers (Score) */}
+        <div
+          className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-stone-100 p-1"
+          role="tablist"
+          aria-label="PK leaderboards"
+        >
           <button
             type="button"
             role="tab"
-            aria-selected={tab === 'local'}
-            onClick={() => setTab('local')}
-            className={`min-h-[44px] rounded-lg px-2 text-xs font-bold transition ${
-              tab === 'local' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+            aria-selected={tab === 'kings'}
+            onClick={() => setTab('kings')}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold transition ${
+              tab === 'kings' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600 hover:text-stone-900'
             }`}
           >
-            Blitz (This Device)
+            <Crown className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+            <span className="truncate">Challenge Kings</span>
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={tab === 'shared'}
-            onClick={() => setTab('shared')}
-            className={`min-h-[44px] rounded-lg px-2 text-xs font-bold transition ${
-              tab === 'shared' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+            aria-selected={tab === 'knackers'}
+            onClick={() => setTab('knackers')}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold transition ${
+              tab === 'knackers' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600 hover:text-stone-900'
             }`}
           >
-            PK Leaderboard
+            <Zap className="h-3.5 w-3.5 shrink-0 text-[#b83227]" />
+            <span className="truncate">Problem Knackers</span>
           </button>
         </div>
 
         <p className="mt-2.5 text-xs text-stone-600">
-          {tab === 'local'
-            ? 'Easy: 1 · Med: 3 · Hard: 5 pts (+1 every 5-solve streak). Only All-rank runs qualify for this standard leaderboard.'
-            : cloudSource === 'firestore'
-            ? 'Shared challenge scores synced via Cloud Firestore (no account required).'
-            : firebaseOn
-            ? 'Could not reach Cloud Firestore leaderboard right now — showing local scores.'
-            : 'Showing local PK leaderboard scores. Set VITE_FIREBASE_* env vars to share globally.'}
+          {tab === 'kings'
+            ? 'Most PK rounds won! Tie-break by win rate, then total points.'
+            : 'Highest PK scores! Faster time breaks ties.'}{' '}
+          <span className="text-stone-500">
+            {activeSource === 'firestore'
+              ? 'Synced via Cloud Firestore.'
+              : firebaseOn
+              ? 'Could not reach Firestore right now — showing local data.'
+              : 'Local fallback mode.'}
+          </span>
         </p>
-
-        {tab === 'local' && (
-          <button
-            type="button"
-            disabled={!runs.length}
-            className="mt-3 min-h-[44px] min-w-[44px] rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-45"
-            onClick={() => {
-              if (window.confirm('Clear Hall of Fame scores for this puzzle pack?')) {
-                if (clearRuns(packId)) {
-                  setRuns([]);
-                  setNotice('Local scores cleared');
-                } else {
-                  setNotice('Could not clear local storage.');
-                }
-              }
-            }}
-          >
-            Clear Local Scores
-          </button>
-        )}
-        {notice && (
-          <p role="status" className="mt-2 text-xs font-semibold text-emerald-700">
-            {notice}
-          </p>
-        )}
       </div>
 
-      {tab === 'local' ? (
-        !runs.length ? (
+      {loading ? (
+        <p className="rounded-2xl border border-stone-200 bg-white p-5 text-center text-sm text-stone-600">
+          Loading PK rankings…
+        </p>
+      ) : tab === 'kings' ? (
+        !kings.length ? (
           <p className="rounded-2xl border border-stone-200 bg-white p-5 text-center text-sm text-stone-600">
-            No runs yet. Play Rush to set your first score.
+            No crowned Challenge Kings yet. Finish a live 2-player PK match to claim the throne!
           </p>
         ) : (
           <ol className="space-y-2">
-            {runs.map((run, index) => {
+            {kings.map((entry, index) => {
               const rank = index + 1;
               const style = getPodiumStyle(rank);
-              const isMe = run.nickname.trim().toLowerCase() === myNickname;
+              const isMe =
+                entry.playerId === myPlayerId ||
+                entry.name.trim().toLowerCase() === myNickname;
+              const winPct = entry.played > 0 ? Math.round((entry.wins / entry.played) * 100) : 0;
               return (
                 <li
-                  key={run.id}
+                  key={entry.playerId}
                   className={`min-w-0 rounded-2xl border p-3.5 shadow-xs transition sm:p-4 ${style.card} ${
                     isMe ? 'outline-2 outline-offset-1 outline-amber-600/70' : ''
                   }`}
@@ -222,7 +211,7 @@ export function HallOfFameMode({ packId }: { packId: string }) {
                     <RankBadge rank={rank} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <h2 className="truncate font-bold text-stone-900">{run.nickname}</h2>
+                        <h2 className="truncate font-bold text-stone-900">{entry.name}</h2>
                         {rank <= 3 && (
                           <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-stone-700 ring-1 ring-stone-200/80">
                             {style.label}
@@ -235,22 +224,19 @@ export function HallOfFameMode({ packId }: { packId: string }) {
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-stone-600">
-                        {run.solvedCount}/{run.attemptedCount} solved · {Math.round(run.accuracy * 100)}% accuracy · {run.hardSolved} hard
+                        {entry.wins}W · {entry.losses}L
+                        {entry.draws > 0 ? ` · ${entry.draws}D` : ''} · {winPct}% win rate
                       </p>
                       <p className="mt-0.5 text-[11px] text-stone-500">
-                        Best streak {run.streakBest}
-                        {run.rankRange ? ` · ${run.rankRange}` : ''} ·{' '}
-                        <time dateTime={run.finishedAt}>
-                          {new Date(run.finishedAt).toLocaleDateString()}
-                        </time>
+                        {entry.totalScore} total pts · {entry.totalSolved} solved
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
                       <span className="block text-xl font-extrabold tabular-nums text-stone-900">
-                        {run.score}
+                        {entry.wins}
                       </span>
                       <span className="block text-[10px] font-semibold uppercase tracking-wide text-stone-500">
-                        pts
+                        {entry.wins === 1 ? 'win' : 'wins'}
                       </span>
                     </div>
                   </div>
@@ -259,17 +245,13 @@ export function HallOfFameMode({ packId }: { packId: string }) {
             })}
           </ol>
         )
-      ) : loadingCloud ? (
+      ) : !knackers.length ? (
         <p className="rounded-2xl border border-stone-200 bg-white p-5 text-center text-sm text-stone-600">
-          Loading leaderboard…
-        </p>
-      ) : !cloudEntries.length ? (
-        <p className="rounded-2xl border border-stone-200 bg-white p-5 text-center text-sm text-stone-600">
-          No PK leaderboard scores yet. Finish a live PK challenge to appear on the podium!
+          No Problem Knackers on the board yet. Finish a live PK match to crack the list!
         </p>
       ) : (
         <ol className="space-y-2">
-          {cloudEntries.map((entry, index) => {
+          {knackers.map((entry, index) => {
             const rank = index + 1;
             const style = getPodiumStyle(rank);
             const isMe =

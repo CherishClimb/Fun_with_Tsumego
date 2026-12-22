@@ -493,6 +493,127 @@ export async function saveLeaderboardEntry(
   return record;
 }
 
+export interface ChallengeKingEntry {
+  playerId: string;
+  name: string;
+  wins: number;
+  losses: number;
+  draws: number;
+  played: number;
+  totalScore: number;
+  totalSolved: number;
+  lastFinishedAt: string;
+}
+
+function judgeLiveResults(a: LiveChallengeResult, b: LiveChallengeResult): 1 | -1 | 0 {
+  if (a.gaveUp && !b.gaveUp) return -1;
+  if (b.gaveUp && !a.gaveUp) return 1;
+  if (a.gaveUp && b.gaveUp) return 0;
+  if (a.score !== b.score) return a.score > b.score ? 1 : -1;
+  if (a.timeUsedSec !== b.timeUsedSec) return a.timeUsedSec < b.timeUsedSec ? 1 : -1;
+  return 0;
+}
+
+/**
+ * Aggregates completed 2-player PK challenges into the "Challenge Kings" wins ranking.
+ * Works directly on `challenges` documents (zero extra Firestore rules or indexes needed).
+ */
+export function aggregateChallengeKings(challenges: LiveChallengeDoc[]): ChallengeKingEntry[] {
+  const byPlayer = new Map<string, ChallengeKingEntry>();
+
+  const touch = (r: LiveChallengeResult): ChallengeKingEntry => {
+    const key = r.playerId || `name:${r.name.trim().toLowerCase()}`;
+    const existing = byPlayer.get(key);
+    if (existing) {
+      if (Date.parse(r.finishedAt) >= Date.parse(existing.lastFinishedAt)) {
+        existing.name = r.name;
+        existing.lastFinishedAt = r.finishedAt;
+      }
+      return existing;
+    }
+    const created: ChallengeKingEntry = {
+      playerId: key,
+      name: r.name,
+      wins: 0,
+      losses: 0,
+      draws: 0,
+      played: 0,
+      totalScore: 0,
+      totalSolved: 0,
+      lastFinishedAt: r.finishedAt,
+    };
+    byPlayer.set(key, created);
+    return created;
+  };
+
+  for (const ch of challenges) {
+    if (ch.status !== 'completed' || !Array.isArray(ch.results) || ch.results.length < 2) continue;
+    const [a, b] = ch.results;
+    const entryA = touch(a);
+    const entryB = touch(b);
+    entryA.played += 1;
+    entryB.played += 1;
+    entryA.totalScore += a.score;
+    entryB.totalScore += b.score;
+    entryA.totalSolved += a.correctCount;
+    entryB.totalSolved += b.correctCount;
+    const cmp = judgeLiveResults(a, b);
+    if (cmp === 1) {
+      entryA.wins += 1;
+      entryB.losses += 1;
+    } else if (cmp === -1) {
+      entryB.wins += 1;
+      entryA.losses += 1;
+    } else {
+      entryA.draws += 1;
+      entryB.draws += 1;
+    }
+  }
+
+  return Array.from(byPlayer.values()).sort((a, b) => {
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    const rateA = a.played > 0 ? a.wins / a.played : 0;
+    const rateB = b.played > 0 ? b.wins / b.played : 0;
+    if (rateB !== rateA) return rateB - rateA;
+    if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
+    if (a.losses !== b.losses) return a.losses - b.losses;
+    return Date.parse(b.lastFinishedAt) - Date.parse(a.lastFinishedAt);
+  });
+}
+
+export async function fetchChallengeKings(packId: string, maxItems = 25): Promise<{
+  entries: ChallengeKingEntry[];
+  source: 'firestore' | 'local';
+}> {
+  const services = ensureFirebaseServices();
+  if (services) {
+    try {
+      await ensurePlayerId();
+      const q = query(
+        collection(services.db, 'challenges'),
+        where('packId', '==', packId),
+        limit(200)
+      );
+      const snap = await getDocs(q);
+      const docs: LiveChallengeDoc[] = snap.docs.map((d) => ({
+        ...(d.data() as LiveChallengeDoc),
+        id: d.id,
+      }));
+      return {
+        entries: aggregateChallengeKings(docs).slice(0, maxItems),
+        source: 'firestore',
+      };
+    } catch {
+      // Gracefully fall back to local challenges
+    }
+  }
+  const locals = Object.values(readLocalChallenges()).filter((c) => c.packId === packId);
+  return {
+    entries: aggregateChallengeKings(locals).slice(0, maxItems),
+    source: 'local',
+  };
+}
+
 export async function fetchLeaderboard(packId: string, maxItems = 25): Promise<{
   entries: LeaderboardEntry[];
   source: 'firestore' | 'local';

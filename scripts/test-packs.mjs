@@ -151,8 +151,12 @@ assert.match(vaultHtml, /Study Vault/);
 hall.saveRun({ ...run, nickname: 'Only pack A' }, 'a');
 hall.saveRun({ ...run, nickname: 'Only pack B' }, 'b');
 const hallHtml = renderToStaticMarkup(React.createElement(HallOfFameMode, { packId: 'a' }));
-assert.match(hallHtml, /Only pack A/);
-assert.doesNotMatch(hallHtml, /Only pack B/);
+assert.match(hallHtml, /PK Hall of Fame/);
+assert.match(hallHtml, /Challenge Kings/);
+assert.match(hallHtml, /Problem Knackers/);
+assert.doesNotMatch(hallHtml, /Blitz/);
+assert.equal(hall.getRuns('a').some(r => r.nickname === 'Only pack A'), true);
+assert.equal(hall.getRuns('a').some(r => r.nickname === 'Only pack B'), false);
 const example = JSON.parse(fs.readFileSync('docs/examples/puzzle-pack.json', 'utf8'));
 assert.equal(packs.parsePuzzleArray(example, 'example').length, 1);
 

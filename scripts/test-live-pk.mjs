@@ -19,6 +19,8 @@ const {
   buildLiveChallengeInviteUrl,
   parseLiveChallengeIdFromLocation,
   selectSeededPuzzles,
+  aggregateChallengeKings,
+  fetchChallengeKings,
   saveLeaderboardEntry,
   fetchLeaderboard,
   sortLeaderboardEntries,
@@ -119,4 +121,73 @@ assert.deepEqual(
 );
 assert.equal(sortLeaderboardEntries(lb.entries)[0].name, 'Top');
 
-console.log('Live PK service (3-min TTL, seeded set, accept/complete/expire, ?pk= URL, leaderboard) checks passed.');
+// 7. Challenge Kings aggregation (rounds won, forfeit loss, tie-break by time, draws)
+const kings = aggregateChallengeKings([
+  {
+    id: 'm1',
+    creatorId: 'u1',
+    creatorName: 'Mei',
+    packId: 'gogameguru',
+    difficulty: 'mix',
+    rankRange: 'All',
+    puzzleCount: 5,
+    timeLimitSec: 60,
+    seed: 1,
+    createdAt: 0,
+    expiresAt: 180000,
+    status: 'completed',
+    results: [
+      { playerId: 'u1', name: 'Mei', score: 8, correctCount: 4, timeUsedSec: 40, finishedAt: '2026-12-22T08:00:00Z' },
+      { playerId: 'u2', name: 'Ken', score: 8, correctCount: 4, timeUsedSec: 50, finishedAt: '2026-12-22T08:01:00Z' },
+    ],
+  },
+  {
+    id: 'm2',
+    creatorId: 'u1',
+    creatorName: 'Mei',
+    packId: 'gogameguru',
+    difficulty: 'mix',
+    rankRange: 'All',
+    puzzleCount: 5,
+    timeLimitSec: 60,
+    seed: 2,
+    createdAt: 0,
+    expiresAt: 180000,
+    status: 'completed',
+    results: [
+      { playerId: 'u1', name: 'Mei', score: 12, correctCount: 5, timeUsedSec: 30, gaveUp: true, finishedAt: '2026-12-22T08:05:00Z' },
+      { playerId: 'u2', name: 'Ken', score: 2, correctCount: 1, timeUsedSec: 55, finishedAt: '2026-12-22T08:06:00Z' },
+    ],
+  },
+  {
+    id: 'm3',
+    creatorId: 'u1',
+    creatorName: 'Mei',
+    packId: 'gogameguru',
+    difficulty: 'mix',
+    rankRange: 'All',
+    puzzleCount: 5,
+    timeLimitSec: 60,
+    seed: 3,
+    createdAt: 0,
+    expiresAt: 180000,
+    status: 'completed',
+    results: [
+      { playerId: 'u1', name: 'Mei', score: 6, correctCount: 2, timeUsedSec: 20, finishedAt: '2026-12-22T08:10:00Z' },
+      { playerId: 'u3', name: 'Lin', score: 1, correctCount: 1, timeUsedSec: 30, finishedAt: '2026-12-22T08:11:00Z' },
+    ],
+  },
+]);
+assert.deepEqual(
+  kings.map((k) => [k.name, k.wins, k.losses]),
+  [
+    ['Mei', 2, 1],
+    ['Ken', 1, 1],
+    ['Lin', 0, 1],
+  ]
+);
+const localKings = await fetchChallengeKings('gogameguru', 10);
+assert.equal(localKings.entries[0].name, 'Ken');
+assert.equal(localKings.entries[0].wins, 1);
+
+console.log('Live PK service (3-min TTL, seeded set, accept/complete/expire, ?pk= URL, Challenge Kings, leaderboard) checks passed.');
