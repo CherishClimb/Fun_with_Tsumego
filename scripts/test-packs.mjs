@@ -128,6 +128,8 @@ const html = renderToStaticMarkup(React.createElement(PackSelector, { packs: ind
 assert.match(html, /disabled=""/);
 assert.match(html, /min-h-\[44px\]/);
 assert.match(html, /max-w-full/);
+assert.match(html, /Life &amp; Death/);
+assert.match(html, /Endgame/);
 assert.match(html, /Finish the Rush run/);
 
 // Render the existing modes with pack-scoped state; no browser/device claims.
@@ -164,7 +166,7 @@ const { default: App } = await load('src/App.tsx');
 const appHtml = renderToStaticMarkup(React.createElement(App));
 assert.match(appHtml, />PK</);
 assert.match(appHtml, /Main navigation/);
-assert.equal((appHtml.match(/>Endgame</g) ?? []).length, 1, 'Endgame has a direct navigation entry');
+assert.equal((appHtml.match(/>Endgame</g) ?? []).length, 0, 'Endgame removed from top-level navigation');
 assert.match(appHtml, />Play</);
 assert.match(appHtml, />More</);
 assert.match(appHtml, /GoGameGuru/);

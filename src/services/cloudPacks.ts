@@ -9,7 +9,7 @@ import {
 } from 'firebase/firestore';
 import { ensureFirebaseServices, isAdminUser } from './firebase';
 import { scopedPuzzleId } from '../utils/packScope';
-import type { Difficulty, Puzzle, PuzzleManifest, PuzzlePack } from '../utils/types';
+import type { Difficulty, PackCategory, Puzzle, PuzzleManifest, PuzzlePack } from '../utils/types';
 
 export const CLOUD_PACKS_COLLECTION = 'packs';
 export const MAX_CHUNK_BYTES = 350_000;
@@ -21,12 +21,20 @@ export interface PuzzleChunk {
   count: number;
 }
 
+export function inferPackCategory(pack: Pick<PuzzlePack, 'id' | 'title' | 'category'>): PackCategory {
+  if (pack.category === 'endgame' || pack.category === 'life-and-death') return pack.category;
+  const text = `${pack.id} ${pack.title}`.toLowerCase();
+  if (/guanzipu|kanzufu|endgame|yose|官子/.test(text)) return 'endgame';
+  return 'life-and-death';
+}
+
 interface CloudPackDoc {
   id: string;
   title: string;
   license: string;
   count: number;
   chunkCount: number;
+  category?: PackCategory;
   unlistedMoves: 'wrong' | 'uncovered';
   attribution?: { source: string; repoUrl?: string; licenseUrl?: string };
   updatedAt: string;
@@ -106,12 +114,14 @@ export function reassemblePuzzleChunks(chunks: PuzzleChunk[], packId: string, un
 }
 
 function toPuzzlePack(data: CloudPackDoc): PuzzlePack {
+  const category = inferPackCategory({ id: data.id, title: data.title, category: data.category });
   return {
     id: data.id,
     title: data.title,
     license: data.license,
     count: data.count,
     path: `/puzzles/${data.id}.json`,
+    category,
     storage: 'cloud',
     chunkCount: data.chunkCount,
     unlistedMoves: data.unlistedMoves ?? 'wrong',
@@ -144,6 +154,7 @@ export async function listCloudPacks(): Promise<PuzzlePack[]> {
             license: data.license,
             count: data.count,
             chunkCount: data.chunkCount,
+            category: data.category,
             unlistedMoves: data.unlistedMoves === 'uncovered' ? 'uncovered' : 'wrong',
             ...(data.attribution ? { attribution: data.attribution } : {}),
             updatedAt: data.updatedAt ?? '',
@@ -266,6 +277,7 @@ export async function publishCloudPack(
     license: pack.license,
     count: puzzles.length,
     chunkCount: chunks.length,
+    category: inferPackCategory(pack),
     unlistedMoves: pack.unlistedMoves ?? 'wrong',
     ...(pack.attribution ? { attribution: pack.attribution } : {}),
     updatedAt: new Date().toISOString(),

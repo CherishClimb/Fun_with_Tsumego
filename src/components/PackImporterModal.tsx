@@ -12,7 +12,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import type { Difficulty, Puzzle, PuzzlePack } from '../utils/types';
+import type { Difficulty, PackCategory, Puzzle, PuzzlePack } from '../utils/types';
 import { parsePuzzleArray } from '../utils/puzzlePacks';
 import { parseSgfToPuzzle } from '../utils/sgfParser';
 import { validatePuzzleSemantics, type PuzzleValidationResult } from '../utils/puzzleValidator';
@@ -28,6 +28,7 @@ import {
 
 import {
   deleteCloudPack,
+  inferPackCategory,
   loadCloudPackData,
   publishCloudPack,
 } from '../services/cloudPacks';
@@ -104,6 +105,7 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
   const [repoUrl, setRepoUrl] = useState('');
   const [licenseUrl, setLicenseUrl] = useState('');
   const [unlistedMoves, setUnlistedMoves] = useState<'wrong' | 'uncovered'>('wrong');
+  const [category, setCategory] = useState<PackCategory>('life-and-death');
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -257,6 +259,7 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
             ? files[0].name.replace(/\.(sgf|json)$/i, '').replace(/[-_]+/g, ' ').trim()
             : `Imported Pack (${files.length} files)`;
         setTitle(suggested);
+        setCategory(inferPackCategory({ id: suggested, title: suggested }));
       }
       if (detected === 'weiqi-lab' && !source) {
         setSource('Weiqi Lab export');
@@ -303,6 +306,7 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
       license: cleanLicense,
       count: importablePuzzles.length,
       path: `/puzzles/${effectivePackId}.json`,
+      category,
       storage: 'local',
       unlistedMoves,
       attribution: {
@@ -415,6 +419,7 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
       setRepoUrl(pack.attribution?.repoUrl ?? '');
       setLicenseUrl(pack.attribution?.licenseUrl ?? '');
       setUnlistedMoves(pack.unlistedMoves ?? 'wrong');
+      setCategory(inferPackCategory(pack));
       setShowDetails(true);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not load pack for editing.');
@@ -732,13 +737,24 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
               </label>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label className="text-xs font-semibold text-stone-700">
+                Category
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as PackCategory)}
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-stone-300 bg-white px-2 text-sm"
+                >
+                  <option value="life-and-death">Life &amp; Death</option>
+                  <option value="endgame">Endgame</option>
+                </select>
+              </label>
               <label className="text-xs font-semibold text-stone-700">
                 License *
                 <input
                   value={license}
                   onChange={(e) => setLicense(e.target.value)}
-                  placeholder="CC BY 4.0 / CC BY-NC-SA 4.0"
+                  placeholder="CC BY 4.0 / Public Domain"
                   className="mt-1 min-h-[44px] w-full rounded-xl border border-stone-300 bg-white px-3 text-sm"
                 />
               </label>
@@ -750,7 +766,7 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
                   className="mt-1 min-h-[44px] w-full rounded-xl border border-stone-300 bg-white px-2 text-sm"
                 >
                   <option value="wrong">wrong (strict — like GoGameGuru)</option>
-                  <option value="uncovered">uncovered (neutral — like Weiqi Lab)</option>
+                  <option value="uncovered">uncovered (neutral — like Weiqi Lab / Guanzipu)</option>
                 </select>
               </label>
             </div>
@@ -855,7 +871,7 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-bold text-stone-900">{p.title}</div>
                     <div className="text-xs text-stone-600">
-                      {p.count} puzzles · {p.license} · {p.unlistedMoves ?? 'wrong'}
+                      {inferPackCategory(p) === 'endgame' ? 'Endgame' : 'Life & Death'} · {p.count} puzzles · {p.license} · {p.unlistedMoves ?? 'wrong'}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -906,7 +922,7 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-bold text-stone-900">{p.title}</div>
                     <div className="text-xs text-stone-600">
-                      {p.count} puzzles · {p.license} · {p.unlistedMoves ?? 'wrong'}
+                      {inferPackCategory(p) === 'endgame' ? 'Endgame' : 'Life & Death'} · {p.count} puzzles · {p.license} · {p.unlistedMoves ?? 'wrong'}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">

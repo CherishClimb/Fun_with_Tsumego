@@ -30,6 +30,7 @@ export function parsePackIndex(value: unknown): PuzzlePackIndex {
         !text(p.title) || !text(p.license) || !count(p.count)) throw new Error('Invalid or duplicate pack metadata.');
     puzzleAssetPath(p.path);
     if (p.unlistedMoves !== undefined && !['wrong', 'uncovered'].includes(p.unlistedMoves as string)) throw new Error(`Invalid unlistedMoves for ${p.id}.`);
+    if (p.category !== undefined && !['life-and-death', 'endgame'].includes(p.category as string)) throw new Error(`Invalid category for ${p.id}.`);
     if (p.languages !== undefined && (!Array.isArray(p.languages) || !p.languages.every(text))) throw new Error(`Invalid languages for ${p.id}.`);
     if (p.difficultyRange !== undefined && !(text(p.difficultyRange) ||
         (Array.isArray(p.difficultyRange) && p.difficultyRange.length === 2 && p.difficultyRange.every(text)))) throw new Error(`Invalid difficultyRange for ${p.id}.`);

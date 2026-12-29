@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { load } from './lib/register-ts.mjs';
 
 const { isAdminEmailMatch, isAdminUser } = await load('src/services/firebase.ts');
-const { splitPuzzlesIntoChunks, reassemblePuzzleChunks } = await load('src/services/cloudPacks.ts');
+const { splitPuzzlesIntoChunks, reassemblePuzzleChunks, inferPackCategory } = await load('src/services/cloudPacks.ts');
 
 // 1. Admin email matching & strict verified non-anonymous check
 assert.equal(isAdminEmailMatch('Owner@Gmail.com', 'owner@gmail.com'), true);
@@ -58,4 +58,11 @@ assert.equal(reassembled[124].id, 'weiqi-cloud:p-124');
 // Single puzzle exceeding max chunk size fails loudly
 assert.throws(() => splitPuzzlesIntoChunks([makePuzzle(0, 5000)], 2000, 60), /exceeds/);
 
-console.log('Cloud pack chunking, reassembly, runtime ID scoping, and admin auth checks passed.');
+// 3. Pack category inference (Life & Death default, Guanzipu / Endgame auto-categorized)
+assert.equal(inferPackCategory({ id: 'gogameguru', title: 'GoGameGuru' }), 'life-and-death');
+assert.equal(inferPackCategory({ id: 'guanzipu', title: 'Guanzipu' }), 'endgame');
+assert.equal(inferPackCategory({ id: 'custom-1', title: '官子谱' }), 'endgame');
+assert.equal(inferPackCategory({ id: 'custom-2', title: 'My Set', category: 'endgame' }), 'endgame');
+assert.equal(inferPackCategory({ id: 'guanzipu', title: 'Guanzipu', category: 'life-and-death' }), 'life-and-death');
+
+console.log('Cloud pack chunking, reassembly, runtime ID scoping, category inference, and admin auth checks passed.');

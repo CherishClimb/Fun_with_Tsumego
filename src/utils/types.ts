@@ -97,12 +97,15 @@ export interface StoredProgress {
   };
 }
 
+export type PackCategory = 'life-and-death' | 'endgame';
+
 export interface PuzzlePack {
   id: string;
   title: string;
   license: string;
   count: number;
   path: string;
+  category?: PackCategory;
   storage?: 'asset' | 'local' | 'cloud';
   chunkCount?: number;
   unlistedMoves?: 'wrong' | 'uncovered';

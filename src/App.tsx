@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
-  GraduationCap,
   Archive,
   MoreHorizontal,
   Calendar,
@@ -35,7 +34,6 @@ import { CreditsModal } from './components/CreditsModal';
 import { PkResultModal } from './components/PkResultModal';
 import { StudyVaultMode } from './modes/StudyVaultMode';
 import { HallOfFameMode } from './modes/HallOfFameMode';
-import { EndgameMode } from './modes/EndgameMode';
 import { PkMode } from './modes/PkMode';
 import { getVaultItems, subscribeVault } from './utils/studyVault';
 
@@ -79,7 +77,7 @@ function formatClock(sec: number): string {
 export default function App() {
   const [mode, setMode] = useState<GameMode>(() => {
     try { const saved = localStorage.getItem('fun_with_tsumego_last_mode');
-      return ['practice', 'rush', 'daily', 'pk', 'vault', 'hall', 'endgame', 'more'].includes(saved ?? '') ? saved as GameMode : 'practice';
+      return ['practice', 'rush', 'daily', 'pk', 'vault', 'hall', 'more'].includes(saved ?? '') ? saved as GameMode : 'practice';
     } catch { return 'practice'; }
   });
   useEffect(() => { try { localStorage.setItem('fun_with_tsumego_last_mode', mode); } catch { /* Session-only navigation. */ } }, [mode]);
@@ -722,10 +720,9 @@ export default function App() {
           </button>
         </div>
 
-        <nav aria-label="Main navigation" className="mx-auto grid w-full max-w-3xl grid-cols-4 gap-1 px-2 pb-1">
+        <nav aria-label="Main navigation" className="mx-auto grid w-full max-w-3xl grid-cols-3 gap-1 px-2 pb-1">
           {([
             { id: 'practice', label: 'Play', Icon: BookOpen, active: inPlay },
-            { id: 'endgame', label: 'Endgame', Icon: GraduationCap, active: mode === 'endgame' },
             { id: 'vault', label: `Vault (${vaultCount})`, Icon: Archive, active: mode === 'vault' },
             { id: 'more', label: 'More', Icon: MoreHorizontal, active: mode === 'more' || mode === 'hall' },
           ] as const).map(({ id, label, Icon, active }) => <button key={id} type="button"
@@ -783,9 +780,7 @@ export default function App() {
           isFocusPlay ? 'overflow-hidden px-1 pt-2 pb-20 lg:px-4 lg:py-3' : 'px-2 pt-3 pb-6 lg:px-4 lg:py-6 lg:pb-8'
         }`}
       >
-        {mode === 'endgame' ? (
-          <EndgameMode />
-        ) : mode === 'more' ? (
+        {mode === 'more' ? (
           <section className="mx-auto max-w-2xl space-y-4 rounded-2xl bg-white p-4 shadow-sm">
             <h1 className="text-xl font-bold">More</h1>
             <button type="button" className="min-h-[44px] min-w-[44px] rounded-xl bg-amber-100 px-4 font-bold" onClick={() => setMode('hall')}>Rankings</button>
@@ -1026,7 +1021,7 @@ export default function App() {
         )}
       </main>
 
-      {!isFocusPlay && activePack && packId !== DEFAULT_PACK_ID && mode !== 'endgame' && mode !== 'more' && <p className="mx-auto max-w-5xl break-words px-4 pb-3 text-center text-xs text-stone-600">
+      {!isFocusPlay && activePack && packId !== DEFAULT_PACK_ID && mode !== 'more' && <p className="mx-auto max-w-5xl break-words px-4 pb-3 text-center text-xs text-stone-600">
         Active pack: {activePack.title} · {activePack.attribution?.source ?? activePack.title} · {activePack.license}
       </p>}
       {/* Persistent Visible Attribution Footer (every screen; tucked compactly inside Focus Play) */}
