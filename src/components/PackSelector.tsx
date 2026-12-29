@@ -14,7 +14,7 @@ export function PackSelector({ packs, value, disabled, disabledReason, onChange,
     <label htmlFor="puzzle-pack" className="text-xs font-semibold text-stone-700">Puzzle pack</label>
     <select id="puzzle-pack" value={value} disabled={disabled} onChange={e => onChange(e.target.value)}
       className="min-h-[44px] min-w-[160px] max-w-full flex-1 rounded-xl border border-stone-300 bg-white px-2 text-sm text-stone-900 focus-visible:outline-2 focus-visible:outline-amber-700 disabled:opacity-60 sm:flex-none sm:max-w-sm">
-      {packs.map(p => <option key={p.id} value={p.id}>{p.title} · {p.count}{p.storage === 'local' ? ' (local)' : ''}</option>)}
+      {packs.map(p => <option key={p.id} value={p.id}>{p.title} · {p.count}{p.storage === 'local' ? ' (private)' : ''}</option>)}
     </select>
     {onOpenImporter && (
       <button

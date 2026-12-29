@@ -42,6 +42,7 @@ import { getVaultItems, subscribeVault } from './utils/studyVault';
 import { DEFAULT_PACK_ID, PACK_SELECTION_KEY } from './utils/packScope';
 import type { User } from 'firebase/auth';
 import { loadPackIndex, loadPuzzlePack } from './utils/puzzlePacks';
+import { listCustomPacks, loadCustomPackData } from './utils/customPacks';
 import { listCloudPacks, loadCloudPackData } from './services/cloudPacks';
 import { isAdminUser, subscribeAuthUser } from './services/firebase';
 import { PackSelector } from './components/PackSelector';
@@ -326,6 +327,22 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    if (!isAdmin) {
+      setLocalAdminPacks([]);
+      return;
+    }
+    let cancelled = false;
+    listCustomPacks()
+      .then((locals) => {
+        if (!cancelled) setLocalAdminPacks(locals);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
+
   const allPacks = useMemo(() => {
     const builtIn = packIndex?.packs ?? [];
     const ids = new Set(builtIn.map(p => p.id));
@@ -355,6 +372,8 @@ export default function App() {
     setLoadError(null);
     const loader = pack.storage === 'cloud'
       ? loadCloudPackData(pack)
+      : pack.storage === 'local'
+      ? loadCustomPackData(pack)
       : loadPuzzlePack(pack, controller.signal);
     loader.then(data => {
       if (controller.signal.aborted) return;

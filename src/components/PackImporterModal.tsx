@@ -717,7 +717,7 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
                   className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-45"
                 >
                   <Cloud className="h-4 w-4" />
-                  {busy ? uploadProgress || 'Publishing…' : `Publish to Cloud for All Users (${importablePuzzles.length})`}
+                  {busy ? uploadProgress || 'Publishing…' : `Publish for All Users (${importablePuzzles.length})`}
                 </button>
               )}
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -727,7 +727,7 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
                   disabled={busy || importablePuzzles.length === 0 || idConflictsBuiltIn}
                   className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-stone-900 px-4 text-sm font-bold text-white hover:bg-stone-800 disabled:opacity-45"
                 >
-                  Save Locally ({importablePuzzles.length})
+                  Save Private — Admin Only ({importablePuzzles.length})
                 </button>
                 <button
                   type="button"
@@ -793,10 +793,10 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
           </div>
         )}
 
-        {/* Saved Local Packs Manager */}
+        {/* Saved Private Admin-Only Packs Manager */}
         {customPacks.length > 0 && (
           <div className="mt-5 border-t border-stone-200 pt-4">
-            <h3 className="text-sm font-bold text-stone-900">Saved Local Packs (this device)</h3>
+            <h3 className="text-sm font-bold text-stone-900">Private Packs (Admin Only · this device)</h3>
             <ul className="mt-2 space-y-2">
               {customPacks.map((p) => (
                 <li
