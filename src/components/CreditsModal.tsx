@@ -23,19 +23,19 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose, total
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 p-3 backdrop-blur-xs sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="credits-title"
       onClick={onClose}
     >
       <div
-        className="animate-subtle-pop relative w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-xl"
+        className="animate-subtle-pop relative flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 id="credits-title" className="text-xl font-bold text-stone-900">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-stone-100 px-5 py-4">
+          <div className="min-w-0">
+            <h2 id="credits-title" className="text-lg font-bold text-stone-900 sm:text-xl">
               Credits &amp; License
             </h2>
             <p className="mt-0.5 text-xs text-stone-500">
@@ -45,14 +45,14 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose, total
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100"
             aria-label="Close credits"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="mt-4 space-y-4 text-sm leading-relaxed text-stone-700">
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-sm leading-relaxed text-stone-700">
           {pack && <div className="break-words rounded-xl border border-stone-200 bg-stone-50 p-3">
             <h3 className="font-bold">Active pack: {pack.title}</h3>
             <p>{pack.attribution?.source ?? pack.title} · {pack.license}</p>
@@ -113,13 +113,15 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose, total
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="mt-5 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-stone-900 px-4 text-sm font-semibold text-white hover:bg-stone-800"
-        >
-          Done
-        </button>
+        <div className="shrink-0 border-t border-stone-100 px-5 py-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-stone-900 px-4 text-sm font-semibold text-white hover:bg-stone-800"
+          >
+            Done
+          </button>
+        </div>
       </div>
     </div>
   );
