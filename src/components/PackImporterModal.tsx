@@ -7,6 +7,7 @@ import {
   Download,
   FileUp,
   FolderOpen,
+  Pencil,
   Trash2,
   X,
   XCircle,
@@ -388,6 +389,59 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
     }
   };
 
+  const handleEditPack = async (pack: PuzzlePack, kind: 'cloud' | 'local') => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const data = kind === 'cloud' ? await loadCloudPackData(pack) : await loadCustomPackData(pack);
+      const loadedEntries: PreviewEntry[] = data.all.map((p) => {
+        const { packId: _pid, localId, ...rest } = p;
+        void _pid;
+        const clean: Puzzle = { ...rest, id: localId ?? p.id };
+        return {
+          puzzle: clean,
+          validation: validatePuzzleSemantics(clean),
+          parserWarnings: [],
+        };
+      });
+      setFormat('canonical');
+      setEntries(loadedEntries);
+      setSkipped([]);
+      setTitle(pack.title);
+      setPackId(pack.id);
+      setIdEdited(true);
+      setLicense(pack.license);
+      setSource(pack.attribution?.source ?? '');
+      setRepoUrl(pack.attribution?.repoUrl ?? '');
+      setLicenseUrl(pack.attribution?.licenseUrl ?? '');
+      setUnlistedMoves(pack.unlistedMoves ?? 'wrong');
+      setShowDetails(true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not load pack for editing.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSetAllDifficulty = (diff: Difficulty) => {
+    setEntries((prev) =>
+      prev.map((e) => ({
+        ...e,
+        puzzle: { ...e.puzzle, difficulty: diff },
+      }))
+    );
+  };
+
+  const handleSetPuzzleDifficulty = (idx: number, diff: Difficulty) => {
+    setEntries((prev) =>
+      prev.map((e, i) => (i === idx ? { ...e, puzzle: { ...e.puzzle, difficulty: diff } } : e))
+    );
+  };
+
+  const handleRemovePuzzle = (idx: number) => {
+    setEntries((prev) => prev.filter((_, i) => i !== idx));
+  };
+
   const handleExportCurrent = () => {
     const pack = buildPackMeta();
     if (!pack) return;
@@ -538,7 +592,7 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
                 onClick={() => setShowDetails((s) => !s)}
                 className="inline-flex min-h-[44px] items-center rounded-xl px-2.5 text-xs font-semibold text-amber-800 underline underline-offset-2"
               >
-                {showDetails ? 'Hide details' : 'Inspect puzzles'}
+                {showDetails ? 'Hide puzzles' : 'Inspect / Edit puzzles'}
               </button>
             </div>
 
@@ -576,8 +630,24 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
               Skip puzzles with Go-rules / missing-answer errors ({summary.errorCount} affected)
             </label>
 
+            {entries.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-semibold text-stone-600">Set all level:</span>
+                {(['easy', 'intermediate', 'hard'] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => handleSetAllDifficulty(d)}
+                    className="min-h-[44px] min-w-[44px] rounded-lg border border-stone-300 bg-white px-3 text-xs font-semibold capitalize text-stone-800 hover:bg-stone-100"
+                  >
+                    {d === 'intermediate' ? 'Med' : d}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {showDetails && (
-              <div className="mt-3 max-h-48 space-y-1.5 overflow-y-auto pr-1 text-xs">
+              <div className="mt-3 max-h-60 space-y-1.5 overflow-y-auto pr-1 text-xs">
                 {skipped.map((s, idx) => (
                   <div key={`skip-${idx}`} className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-red-900">
                     <strong>SKIP {s.name}:</strong> {s.reason}
@@ -592,12 +662,32 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
                         : 'border-red-200 bg-red-50 text-red-900'
                     }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-1 font-semibold">
-                      <span className="truncate">{e.puzzle.title}</span>
-                      <span className="text-[11px] font-normal text-stone-500">
-                        {e.puzzle.boardSize}×{e.puzzle.boardSize} · {e.puzzle.difficulty} ·{' '}
-                        {e.validation.stats.winningLeaves} win leaf
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                      <span className="min-w-0 flex-1 truncate">{e.puzzle.title}</span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="text-[11px] font-normal text-stone-500">
+                          {e.puzzle.boardSize}×{e.puzzle.boardSize}
+                        </span>
+                        <select
+                          aria-label={`Difficulty for ${e.puzzle.title}`}
+                          value={e.puzzle.difficulty}
+                          onChange={(ev) => handleSetPuzzleDifficulty(idx, ev.target.value as Difficulty)}
+                          className="min-h-[44px] rounded-lg border border-stone-300 bg-white px-2 text-xs font-semibold text-stone-800"
+                        >
+                          <option value="easy">Easy</option>
+                          <option value="intermediate">Med</option>
+                          <option value="hard">Hard</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePuzzle(idx)}
+                          aria-label={`Remove ${e.puzzle.title}`}
+                          title="Remove question"
+                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                     {e.validation.errors.length > 0 && (
                       <div className="mt-0.5 text-[11px] text-red-800">
@@ -771,6 +861,16 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
+                      onClick={() => void handleEditPack(p, 'cloud')}
+                      disabled={busy}
+                      aria-label={`Edit ${p.title}`}
+                      title="Edit pack (level & questions)"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 disabled:opacity-45"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => void handleExportCloud(p)}
                       aria-label={`Export ${p.title}`}
                       className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-stone-300 bg-white text-stone-700 hover:bg-stone-100"
@@ -810,6 +910,16 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleEditPack(p, 'local')}
+                      disabled={busy}
+                      aria-label={`Edit ${p.title}`}
+                      title="Edit pack (level & questions)"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 disabled:opacity-45"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleExportSaved(p)}
