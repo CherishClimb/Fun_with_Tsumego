@@ -11,6 +11,14 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Replace REPLACE_WITH_ADMIN_EMAIL with your verified Google account email before publishing.
+    // While left as the placeholder, NO account can write to /packs (fail-closed by default).
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'REPLACE_WITH_ADMIN_EMAIL';
+    }
+
     function isValidName(name) {
       return name is string && name.size() >= 1 && name.size() <= 24;
     }
@@ -91,6 +99,27 @@ service cloud.firestore {
         && request.resource.data.timeUsedSec is number && request.resource.data.timeUsedSec >= 0;
 
       allow update, delete: if false;
+    }
+
+    // Admin-published puzzle packs: readable by everyone, writable ONLY by the verified admin Google account.
+    match /packs/{packId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.id == packId
+        && request.resource.data.title is string && request.resource.data.title.size() >= 1
+        && request.resource.data.license is string && request.resource.data.license.size() >= 1
+        && request.resource.data.count is int && request.resource.data.count >= 1
+        && request.resource.data.chunkCount is int && request.resource.data.chunkCount >= 1;
+      allow delete: if isAdmin();
+
+      match /chunks/{chunkId} {
+        allow read: if true;
+        allow create, update: if isAdmin()
+          && request.resource.data.index is int && request.resource.data.index >= 0
+          && request.resource.data.itemsJson is string
+          && request.resource.data.count is int && request.resource.data.count >= 1;
+        allow delete: if isAdmin();
+      }
     }
   }
 }

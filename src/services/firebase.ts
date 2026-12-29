@@ -1,5 +1,14 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
-import { getAuth, signInAnonymously, type Auth } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInAnonymously,
+  signInWithPopup,
+  signOut,
+  type Auth,
+  type User,
+} from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 
 export interface FirebaseEnvConfig {
@@ -50,6 +59,61 @@ export function getFirebaseConfig(): FirebaseEnvConfig | null {
 
 export function isFirebaseConfigured(): boolean {
   return getFirebaseConfig() !== null;
+}
+
+export function getAdminEmail(): string {
+  return safeEnv(() => import.meta.env.VITE_ADMIN_EMAIL).toLowerCase();
+}
+
+export function isAdminEmailMatch(email: string | null | undefined, expectedAdminEmail: string): boolean {
+  const cleanExpected = expectedAdminEmail.trim().toLowerCase();
+  if (!cleanExpected || !email) return false;
+  return email.trim().toLowerCase() === cleanExpected;
+}
+
+export function isAdminUser(user: Pick<User, 'isAnonymous' | 'email' | 'emailVerified'> | null | undefined): boolean {
+  if (!user || user.isAnonymous || !user.emailVerified) return false;
+  return isAdminEmailMatch(user.email, getAdminEmail());
+}
+
+export function subscribeAuthUser(callback: (user: User | null) => void): () => void {
+  const services = ensureFirebaseServices();
+  if (!services) {
+    callback(null);
+    return () => {};
+  }
+  return onAuthStateChanged(services.auth, callback);
+}
+
+/**
+ * Google Sign-In strictly for the configured admin account (VITE_ADMIN_EMAIL).
+ * Non-matching or unverified accounts are signed out immediately.
+ */
+export async function signInAdminWithGoogle(): Promise<User> {
+  const services = ensureFirebaseServices();
+  if (!services) {
+    throw new Error('Firebase is not configured. Add VITE_FIREBASE_* variables first.');
+  }
+  const adminEmail = getAdminEmail();
+  if (!adminEmail) {
+    throw new Error('VITE_ADMIN_EMAIL is not configured. Set it in .env / GitHub Secrets first.');
+  }
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const cred = await signInWithPopup(services.auth, provider);
+  if (!isAdminUser(cred.user)) {
+    await signOut(services.auth).catch(() => {});
+    throw new Error('This Google account is not authorized as admin.');
+  }
+  cachedAuthPromise = Promise.resolve(cred.user.uid);
+  return cred.user;
+}
+
+export async function signOutAdmin(): Promise<void> {
+  const services = ensureFirebaseServices();
+  if (!services) return;
+  cachedAuthPromise = null;
+  await signOut(services.auth);
 }
 
 let cachedServices: FirebaseServices | null = null;

@@ -13,11 +13,12 @@
   }
 
   button,
-  a {
+  a,
+  summary {
     touch-action: manipulation;
   }
 
-  button:focus-visible, input:focus-visible {
+  button:focus-visible, input:focus-visible, summary:focus-visible, select:focus-visible {
     outline: 3px solid #b45309;
     outline-offset: 3px;
   }
@@ -33,6 +34,21 @@
 
 .safe-top {
   padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+.goban-locked {
+  touch-action: none;
+  overscroll-behavior: contain;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html.focus-play,
+html.focus-play body {
+  overflow: hidden;
+  height: 100dvh;
+  overscroll-behavior: none;
 }
 
 @keyframes subtle-pop {
@@ -69,4 +85,30 @@
   transform-box: fill-box;
   transform-origin: center;
   animation: stone-appear 110ms ease-out both;
+}
+
+.turn-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  color: #1c1917;
+}
+.turn-stone { width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; }
+.turn-stone-black { background: radial-gradient(circle at 30% 25%, #57534e, #0c0a09 75%); border: 2px solid #0c0a09; }
+.turn-stone-white { background: radial-gradient(circle at 30% 25%, #fff, #e7e5e4); border: 2px solid #57534e; }
+.study-board { width: min(100%, 460px); margin-inline: auto; }
+.study-board > * { max-width: 100%; }
+.study-actions {
+  position: sticky; bottom: 0; z-index: 20;
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 0 max(10px, env(safe-area-inset-bottom));
+  background: rgba(255,255,255,.97);
+  border-top: 1px solid #e7e5e4;
+}
+@media (max-width: 1023px) {
+  .study-actions { position: fixed; left: 0; right: 0; padding-inline: 12px; z-index: 35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }

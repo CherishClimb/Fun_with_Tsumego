@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   BookOpen,
+  GraduationCap,
   Archive,
-  Trophy,
+  MoreHorizontal,
   Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Hand,
   Heart,
   Info,
+  Play,
   Shuffle,
   Swords,
   Timer,
+  XCircle,
   Zap,
 } from 'lucide-react';
 import type { Difficulty, GameMode, Puzzle, PuzzleManifest, PuzzlePack, PuzzlePackIndex, StoredProgress } from './utils/types';
@@ -23,19 +28,24 @@ import {
   saveProgress,
 } from './utils/storage';
 import { PuzzleRunner } from './components/PuzzleRunner';
+import { TAP_MODE_STORAGE_KEY } from './components/GobanBoard';
 import { RushMode } from './modes/RushMode';
 import { DailyMode } from './modes/DailyMode';
 import { CreditsModal } from './components/CreditsModal';
 import { PkResultModal } from './components/PkResultModal';
 import { StudyVaultMode } from './modes/StudyVaultMode';
 import { HallOfFameMode } from './modes/HallOfFameMode';
+import { EndgameMode } from './modes/EndgameMode';
 import { PkMode } from './modes/PkMode';
 import { getVaultItems, subscribeVault } from './utils/studyVault';
 
 import { DEFAULT_PACK_ID, PACK_SELECTION_KEY } from './utils/packScope';
+import type { User } from 'firebase/auth';
 import { loadPackIndex, loadPuzzlePack } from './utils/puzzlePacks';
-import { listCustomPacks, loadCustomPackData } from './utils/customPacks';
+import { listCloudPacks, loadCloudPackData } from './services/cloudPacks';
+import { isAdminUser, subscribeAuthUser } from './services/firebase';
 import { PackSelector } from './components/PackSelector';
+import { AdminAuthModal } from './components/AdminAuthModal';
 import { PackImporterModal } from './components/PackImporterModal';
 import {
   dismissPendingPopup,
@@ -66,11 +76,35 @@ function formatClock(sec: number): string {
 }
 
 export default function App() {
-  const [mode, setMode] = useState<GameMode>('practice');
+  const [mode, setMode] = useState<GameMode>(() => {
+    try { const saved = localStorage.getItem('fun_with_tsumego_last_mode');
+      return ['practice', 'rush', 'daily', 'pk', 'vault', 'hall', 'endgame', 'more'].includes(saved ?? '') ? saved as GameMode : 'practice';
+    } catch { return 'practice'; }
+  });
+  useEffect(() => { try { localStorage.setItem('fun_with_tsumego_last_mode', mode); } catch { /* Session-only navigation. */ } }, [mode]);
+  const playModes = ['practice', 'rush', 'daily', 'pk'];
+  const inPlay = playModes.includes(mode);
   const [packId, setPackId] = useState(DEFAULT_PACK_ID);
   const [packIndex, setPackIndex] = useState<PuzzlePackIndex | null>(null);
-  const [customPacks, setCustomPacks] = useState<PuzzlePack[]>([]);
+  const [cloudPacks, setCloudPacks] = useState<PuzzlePack[]>([]);
+  const [localAdminPacks, setLocalAdminPacks] = useState<PuzzlePack[]>([]);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [adminModalOpen, setAdminModalOpen] = useState<boolean>(false);
   const [importerOpen, setImporterOpen] = useState<boolean>(false);
+  const isAdmin = isAdminUser(authUser);
+
+  useEffect(() => subscribeAuthUser(setAuthUser), []);
+
+  // Hidden admin entry: ?admin=1 opens Google Sign-In dialog (never visible to regular users).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('admin') === '1') {
+      params.delete('admin');
+      const nextSearch = params.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`);
+      setAdminModalOpen(true);
+    }
+  }, []);
   const [vaultCount, setVaultCount] = useState(() => getVaultItems().filter(p => !p.mastered).length);
   useEffect(() => {
     const refresh = () => setVaultCount(getVaultItems(packId).filter(p => !p.mastered).length);
@@ -79,6 +113,36 @@ export default function App() {
   }, [packId]);
   const [difficulty, setDifficulty] = useState<Difficulty>('easy');
   const [practiceIndex, setPracticeIndex] = useState<number>(0);
+  const [practiceActive, setPracticeActive] = useState<boolean>(false);
+  const [practiceOrder, setPracticeOrder] = useState<'order' | 'random'>('order');
+  const [practiceCorrect, setPracticeCorrect] = useState<number>(0);
+  const [practiceWrong, setPracticeWrong] = useState<number>(0);
+  const [practiceElapsedSec, setPracticeElapsedSec] = useState<number>(0);
+
+  const isFocusPlay = mode === 'practice' && practiceActive;
+
+  useEffect(() => {
+    if (mode !== 'practice' && practiceActive) {
+      setPracticeActive(false);
+    }
+  }, [mode, practiceActive]);
+
+  useEffect(() => {
+    if (!isFocusPlay) {
+      document.documentElement.classList.remove('focus-play');
+      return;
+    }
+    document.documentElement.classList.add('focus-play');
+    const started = Date.now();
+    setPracticeElapsedSec(0);
+    const id = window.setInterval(() => {
+      setPracticeElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => {
+      window.clearInterval(id);
+      document.documentElement.classList.remove('focus-play');
+    };
+  }, [isFocusPlay]);
 
   const [manifest, setManifest] = useState<PuzzleManifest | null>(null);
   const [byDifficulty, setByDifficulty] = useState<Record<Difficulty, Puzzle[]>>({
@@ -246,12 +310,14 @@ export default function App() {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([loadPackIndex(controller.signal), listCustomPacks().catch(() => [] as PuzzlePack[])]).then(([index, locals]) => {
+    Promise.all([loadPackIndex(controller.signal), listCloudPacks().catch(() => [] as PuzzlePack[])]).then(([index, cloud]) => {
       if (controller.signal.aborted) return;
+      const builtInIds = new Set(index.packs.map(p => p.id));
+      const uniqueCloud = cloud.filter(p => !builtInIds.has(p.id));
+      setCloudPacks(uniqueCloud);
+      const available = [...index.packs, ...uniqueCloud];
       let saved: string | null = null;
       try { saved = localStorage.getItem(PACK_SELECTION_KEY); } catch { /* Optional preference. */ }
-      const available = [...index.packs, ...locals];
-      setCustomPacks(locals);
       setPackId(available.some(p => p.id === saved) ? saved! : index.defaultPackId);
       setPackIndex(index);
     }).catch((error: unknown) => {
@@ -260,10 +326,26 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
-  const allPacks = useMemo(
-    () => (packIndex ? [...packIndex.packs, ...customPacks] : customPacks),
-    [customPacks, packIndex]
-  );
+  const allPacks = useMemo(() => {
+    const builtIn = packIndex?.packs ?? [];
+    const ids = new Set(builtIn.map(p => p.id));
+    const merged: PuzzlePack[] = [...builtIn];
+    for (const p of cloudPacks) {
+      if (!ids.has(p.id)) {
+        ids.add(p.id);
+        merged.push(p);
+      }
+    }
+    if (isAdmin) {
+      for (const p of localAdminPacks) {
+        if (!ids.has(p.id)) {
+          ids.add(p.id);
+          merged.push(p);
+        }
+      }
+    }
+    return merged;
+  }, [cloudPacks, isAdmin, localAdminPacks, packIndex]);
 
   useEffect(() => {
     const pack = allPacks.find(p => p.id === packId);
@@ -271,7 +353,9 @@ export default function App() {
     const controller = new AbortController();
     setLoading(true);
     setLoadError(null);
-    const loader = pack.storage === 'local' ? loadCustomPackData(pack) : loadPuzzlePack(pack, controller.signal);
+    const loader = pack.storage === 'cloud'
+      ? loadCloudPackData(pack)
+      : loadPuzzlePack(pack, controller.signal);
     loader.then(data => {
       if (controller.signal.aborted) return;
       setManifest(data.manifest);
@@ -299,20 +383,37 @@ export default function App() {
     try { localStorage.setItem(PACK_SELECTION_KEY, id); } catch { /* Keep selection in memory. */ }
   }
 
-  const handlePackSaved = useCallback((pack: PuzzlePack, openNow: boolean) => {
-    setCustomPacks(prev => [pack, ...prev.filter(p => p.id !== pack.id)]);
+  const handleCloudPackPublished = useCallback((pack: PuzzlePack, openNow: boolean) => {
+    setCloudPacks(prev => [pack, ...prev.filter(p => p.id !== pack.id)]);
     if (openNow) {
       setPackId(pack.id);
-      try { localStorage.setItem(PACK_SELECTION_KEY, pack.id); } catch { /* Keep selection in memory. */ }
+      try { localStorage.setItem(PACK_SELECTION_KEY, pack.id); } catch { /* Optional */ }
     }
-    setShareToast(`Imported "${pack.title}" (${pack.count} puzzles)!`);
+    setShareToast(`Published "${pack.title}" (${pack.count} puzzles) to all users!`);
   }, []);
 
-  const handlePackDeleted = useCallback((deletedId: string) => {
-    setCustomPacks(prev => prev.filter(p => p.id !== deletedId));
+  const handleCloudPackDeleted = useCallback((deletedId: string) => {
+    setCloudPacks(prev => prev.filter(p => p.id !== deletedId));
     if (packId === deletedId && packIndex) {
       setPackId(packIndex.defaultPackId);
       try { localStorage.setItem(PACK_SELECTION_KEY, packIndex.defaultPackId); } catch { /* Optional */ }
+    }
+    setShareToast('Deleted published cloud pack.');
+  }, [packId, packIndex]);
+
+  const handleLocalPackSaved = useCallback((pack: PuzzlePack, openNow: boolean) => {
+    setLocalAdminPacks(prev => [pack, ...prev.filter(p => p.id !== pack.id)]);
+    if (openNow) {
+      setPackId(pack.id);
+      try { localStorage.setItem(PACK_SELECTION_KEY, pack.id); } catch { /* Optional */ }
+    }
+    setShareToast(`Saved "${pack.title}" locally (${pack.count} puzzles).`);
+  }, []);
+
+  const handleLocalPackDeleted = useCallback((deletedId: string) => {
+    setLocalAdminPacks(prev => prev.filter(p => p.id !== deletedId));
+    if (packId === deletedId && packIndex) {
+      setPackId(packIndex.defaultPackId);
     }
     setShareToast('Deleted local pack.');
   }, [packId, packIndex]);
@@ -359,6 +460,37 @@ export default function App() {
       return next;
     });
   }, [packId]);
+
+  const tapConfirmMode: 'double' | 'single' =
+    progress.settings.tapConfirmMode === 'single' ? 'single' : 'double';
+
+  const handleToggleTapMode = useCallback(() => {
+    setProgress((prev) => {
+      const nextMode: 'double' | 'single' =
+        prev.settings.tapConfirmMode === 'single' ? 'double' : 'single';
+      try {
+        localStorage.setItem(TAP_MODE_STORAGE_KEY, nextMode);
+      } catch {
+        // Optional storage preference
+      }
+      const next: StoredProgress = {
+        ...prev,
+        settings: { ...prev.settings, tapConfirmMode: nextMode },
+      };
+      saveProgress(next, packId);
+      return next;
+    });
+  }, [packId]);
+
+  const handleStartPractice = useCallback(() => {
+    if (practiceOrder === 'random' && currentPracticePool.length > 1) {
+      setPracticeIndex(Math.floor(Math.random() * currentPracticePool.length));
+    }
+    setPracticeCorrect(0);
+    setPracticeWrong(0);
+    setPracticeElapsedSec(0);
+    setPracticeActive(true);
+  }, [currentPracticePool.length, practiceOrder]);
 
   const handlePuzzleSolved = useCallback((puzzleId: string) => {
     setProgress((prev) => markPuzzleSolved(prev, puzzleId, packId));
@@ -491,9 +623,58 @@ export default function App() {
     </div>
   );
 
+  const practiceFocusHud = (
+    <div className="flex items-center gap-2 text-xs font-bold tabular-nums">
+      <span
+        className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-800 ring-1 ring-emerald-200"
+        aria-label={`Correct ${practiceCorrect}`}
+      >
+        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+        {practiceCorrect}
+      </span>
+      <span
+        className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-red-800 ring-1 ring-red-200"
+        aria-label={`Wrong ${practiceWrong}`}
+      >
+        <XCircle className="h-3.5 w-3.5 text-red-600" />
+        {practiceWrong}
+      </span>
+      <span
+        className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1 font-mono text-stone-800 ring-1 ring-stone-200"
+        aria-label={`Elapsed time ${formatClock(practiceElapsedSec)}`}
+      >
+        <Timer className="h-3.5 w-3.5 text-stone-500" />
+        {formatClock(practiceElapsedSec)}
+      </span>
+    </div>
+  );
+
   return (
-    <div className="flex min-h-dvh w-full flex-col overflow-x-hidden bg-[#f6f3ee] text-stone-900">
-      {/* Compact Top Header */}
+    <div
+      className={`flex w-full flex-col overflow-x-hidden bg-[#f6f3ee] text-stone-900 ${
+        isFocusPlay ? 'h-dvh overflow-hidden' : 'min-h-dvh'
+      }`}
+    >
+      {/* Compact Top Header — hidden in Focused Play so the Go board fills the screen */}
+      {isFocusPlay ? (
+        <header className="safe-top shrink-0 border-b border-stone-200 bg-white/95 px-2 py-1 backdrop-blur-md">
+          <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setPracticeActive(false)}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-2.5 text-xs font-bold text-stone-800 hover:bg-stone-100"
+              aria-label="Back to practice setup"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span className="hidden sm:inline">Setup</span>
+            </button>
+            {practiceFocusHud}
+            <span className="truncate text-[11px] font-semibold tabular-nums text-stone-500">
+              {currentPracticePool.length > 0 ? `${practiceIndex + 1}/${currentPracticePool.length}` : ''}
+            </span>
+          </div>
+        </header>
+      ) : (
       <header className="safe-top sticky top-0 z-30 border-b border-stone-200/90 bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-3 py-1.5 lg:px-6">
           {/* Brand mark */}
@@ -510,41 +691,6 @@ export default function App() {
             </span>
           </div>
 
-          {/* Mode tabs inline on md+ */}
-          <nav
-            aria-label="Game modes"
-            className="hidden items-center gap-1 rounded-xl bg-stone-100 p-1 lg:flex"
-          >
-            {(
-              [
-                { id: 'practice', label: 'Practice', Icon: BookOpen },
-                { id: 'rush', label: 'Rush', Icon: Zap },
-                { id: 'daily', label: 'Daily', Icon: Calendar },
-                { id: 'pk', label: unreadPkCount > 0 ? `PK (${unreadPkCount})` : 'PK', Icon: Swords },
-                { id: 'vault', label: `Vault (${vaultCount})`, Icon: Archive },
-                { id: 'hall', label: 'Ranking', Icon: Trophy },
-              ] as const
-            ).map(({ id, label, Icon }) => {
-              const active = mode === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setMode(id)}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition ${
-                    active
-                      ? 'bg-white text-stone-900 shadow-xs'
-                      : 'text-stone-600 hover:text-stone-900'
-                  }`}
-                  aria-current={active ? 'page' : undefined}
-                >
-                  <Icon className="h-4 w-4" />
-                  {label}
-                </button>
-              );
-            })}
-          </nav>
-
           {/* Right action: Credits button */}
           <button
             type="button"
@@ -557,45 +703,28 @@ export default function App() {
           </button>
         </div>
 
-        {packIndex && <PackSelector packs={allPacks} value={packId}
-          disabled={(mode === 'rush' && rushHud.active) || (mode === 'pk' && packId === DEFAULT_PACK_ID)}
-          disabledReason={mode === 'pk' ? 'Leave PK to switch packs.' : undefined}
-          onChange={selectPack}
-          onOpenImporter={() => setImporterOpen(true)} />}
-
-        {/* Mobile mode switcher row */}
-        <div className="border-t border-stone-100 px-2 py-1.5 lg:hidden">
-          <nav aria-label="Game modes" className="mx-auto grid max-w-[560px] grid-cols-3 gap-1.5">
-            {(
-              [
-                { id: 'practice', label: 'Practice', Icon: BookOpen },
-                { id: 'rush', label: 'Rush', Icon: Zap },
-                { id: 'daily', label: 'Daily', Icon: Calendar },
-                { id: 'pk', label: unreadPkCount > 0 ? `PK (${unreadPkCount})` : 'PK', Icon: Swords },
-                { id: 'vault', label: `Vault (${vaultCount})`, Icon: Archive },
-                { id: 'hall', label: 'Ranking', Icon: Trophy },
-              ] as const
-            ).map(({ id, label, Icon }) => {
-              const active = mode === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setMode(id)}
-                  className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition ${
-                    active
-                      ? 'bg-stone-900 text-white shadow-xs'
-                      : 'bg-stone-100 text-stone-700 active:bg-stone-200'
-                  }`}
-                  aria-current={active ? 'page' : undefined}
-                >
-                  <Icon className="h-4 w-4" />
-                  <span className="truncate">{label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+        <nav aria-label="Main navigation" className="mx-auto grid w-full max-w-3xl grid-cols-4 gap-1 px-2 pb-1">
+          {([
+            { id: 'practice', label: 'Play', Icon: BookOpen, active: inPlay },
+            { id: 'endgame', label: 'Endgame', Icon: GraduationCap, active: mode === 'endgame' },
+            { id: 'vault', label: `Vault (${vaultCount})`, Icon: Archive, active: mode === 'vault' },
+            { id: 'more', label: 'More', Icon: MoreHorizontal, active: mode === 'more' || mode === 'hall' },
+          ] as const).map(({ id, label, Icon, active }) => <button key={id} type="button"
+            onClick={() => setMode(id)} aria-current={active ? 'page' : undefined}
+            className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-xl px-1 text-xs font-bold sm:text-sm ${active ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'}`}>
+            <Icon className="h-4 w-4 shrink-0" /><span>{label}</span>
+          </button>)}
+        </nav>
+        {inPlay && <nav aria-label="Play modes" className="mx-auto grid w-full max-w-3xl grid-cols-4 gap-1 border-t border-stone-100 px-2">
+          {([
+            { id: 'practice', label: 'Practice', Icon: BookOpen },
+            { id: 'rush', label: 'Rush', Icon: Zap },
+            { id: 'daily', label: 'Daily', Icon: Calendar },
+            { id: 'pk', label: unreadPkCount > 0 ? `PK (${unreadPkCount})` : 'PK', Icon: Swords },
+          ] as const).map(({ id, label }) => <button key={id} type="button" onClick={() => setMode(id)}
+            aria-current={mode === id ? 'page' : undefined}
+            className={`min-h-[44px] min-w-[44px] rounded-lg px-1 text-xs font-semibold ${mode === id ? 'text-amber-900 underline decoration-2 underline-offset-8' : 'text-stone-500'}`}>{label}</button>)}
+        </nav>}
 
         {/* Mobile live Rush HUD strip (lives / timer / score / difficulty) */}
         {mode === 'rush' && rushHud.active && (
@@ -627,10 +756,35 @@ export default function App() {
           </div>
         )}
       </header>
+      )}
 
       {/* Main Content */}
-      <main className="w-full flex-1 px-2 pt-3 pb-6 lg:px-4 lg:py-6 lg:pb-8">
-        {loading ? (
+      <main
+        className={`w-full flex-1 ${
+          isFocusPlay ? 'overflow-hidden px-1 pt-2 pb-20 lg:px-4 lg:py-3' : 'px-2 pt-3 pb-6 lg:px-4 lg:py-6 lg:pb-8'
+        }`}
+      >
+        {mode === 'endgame' ? (
+          <EndgameMode />
+        ) : mode === 'more' ? (
+          <section className="mx-auto max-w-2xl space-y-4 rounded-2xl bg-white p-4 shadow-sm">
+            <h1 className="text-xl font-bold">More</h1>
+            <button type="button" className="min-h-[44px] min-w-[44px] rounded-xl bg-amber-100 px-4 font-bold" onClick={() => setMode('hall')}>Rankings</button>
+            <h2 className="font-bold">Your collection</h2>
+            {packIndex && <PackSelector packs={allPacks} value={packId}
+              disabled={rushHud.active} onChange={selectPack}
+              onOpenImporter={isAdmin ? () => setImporterOpen(true) : undefined} />}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="min-h-[44px] min-w-[44px] rounded-xl border px-3 text-sm" onClick={handleToggleSound}>Sound: {progress.settings.soundEnabled ? 'On' : 'Off'}</button>
+              <button type="button" className="min-h-[44px] min-w-[44px] rounded-xl border px-3 text-sm" onClick={handleToggleCoords}>Coordinates: {progress.settings.showCoords ? 'On' : 'Off'}</button>
+              <button type="button" className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded-xl border px-3 text-sm" onClick={handleToggleTapMode}>
+                <Hand className="h-4 w-4" />
+                Touch Tap: {tapConfirmMode === 'single' ? '1-Tap Instant' : '2-Tap Confirm'}
+              </button>
+              <button type="button" className="min-h-[44px] min-w-[44px] rounded-xl border px-3 text-sm" onClick={() => setCreditsOpen(true)}>Credits &amp; source details</button>
+            </div>
+          </section>
+        ) : loading ? (
           <div className="mx-auto max-w-md py-16 text-center text-sm text-stone-600">
             Loading puzzles...
           </div>
@@ -692,12 +846,133 @@ export default function App() {
             onRecordDailyOutcome={handleRecordDailyOutcome}
           />
         ) : currentPracticePuzzle ? (
-          <div className="flex w-full flex-col gap-2.5">
-            {/* Mobile practice difficulty & pager */}
-            <div className="mx-auto w-full max-w-[min(100vw-16px,560px)] px-0.5 lg:hidden">
-              {practiceControlsCard}
-            </div>
+          !practiceActive ? (
+            <section className="mx-auto w-full max-w-md px-1 py-4" aria-labelledby="practice-setup-title">
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+                <h1 id="practice-setup-title" className="text-xl font-extrabold text-stone-900">
+                  Practice Setup
+                </h1>
+                <p className="mt-1 text-xs text-stone-600">
+                  Choose your settings, then jump straight into a clean, locked Go board with live counters.
+                </p>
 
+                <div className="mt-4">
+                  <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-stone-500">
+                    Difficulty
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Difficulty">
+                    {DIFFICULTIES.map(({ key, label }) => {
+                      const cnt = byDifficulty[key].length;
+                      const active = difficulty === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => handleSelectDifficulty(key)}
+                          disabled={cnt === 0}
+                          aria-pressed={active}
+                          className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 text-xs font-bold transition disabled:opacity-40 ${
+                            active
+                              ? 'border-stone-900 bg-stone-900 text-white'
+                              : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                          }`}
+                        >
+                          <span>{label}</span>
+                          <span className={`text-[10px] font-semibold ${active ? 'text-stone-300' : 'text-stone-400'}`}>
+                            {cnt}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="mt-4">
+                  <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-stone-500">
+                    Phone / Tablet Tap Mode
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Touch tap mode">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (tapConfirmMode !== 'double') handleToggleTapMode();
+                      }}
+                      aria-pressed={tapConfirmMode === 'double'}
+                      className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1 text-xs font-bold transition ${
+                        tapConfirmMode === 'double'
+                          ? 'border-stone-900 bg-stone-900 text-white'
+                          : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                      }`}
+                    >
+                      <span>2-Tap Confirm</span>
+                      <span className={`text-[10px] font-medium ${tapConfirmMode === 'double' ? 'text-stone-300' : 'text-stone-500'}`}>
+                        Preview → place
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (tapConfirmMode !== 'single') handleToggleTapMode();
+                      }}
+                      aria-pressed={tapConfirmMode === 'single'}
+                      className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1 text-xs font-bold transition ${
+                        tapConfirmMode === 'single'
+                          ? 'border-stone-900 bg-stone-900 text-white'
+                          : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                      }`}
+                    >
+                      <span>1-Tap Instant</span>
+                      <span className={`text-[10px] font-medium ${tapConfirmMode === 'single' ? 'text-stone-300' : 'text-stone-500'}`}>
+                        Place immediately
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-4">
+                  <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-stone-500">
+                    Order
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Puzzle order">
+                    <button
+                      type="button"
+                      onClick={() => setPracticeOrder('order')}
+                      aria-pressed={practiceOrder === 'order'}
+                      className={`min-h-[44px] rounded-xl border text-xs font-bold transition ${
+                        practiceOrder === 'order'
+                          ? 'border-stone-900 bg-stone-900 text-white'
+                          : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                      }`}
+                    >
+                      In Order ({difficultySolvedCount}/{currentPracticePool.length} solved)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPracticeOrder('random')}
+                      aria-pressed={practiceOrder === 'random'}
+                      className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border text-xs font-bold transition ${
+                        practiceOrder === 'random'
+                          ? 'border-stone-900 bg-stone-900 text-white'
+                          : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                      }`}
+                    >
+                      <Shuffle className="h-3.5 w-3.5" />
+                      Random
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleStartPractice}
+                  className="mt-5 inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-6 text-base font-bold text-white shadow-sm hover:bg-stone-800 active:bg-stone-950"
+                >
+                  <Play className="h-5 w-5" />
+                  Start Practice
+                </button>
+              </div>
+            </section>
+          ) : (
             <PuzzleRunner
               key={`practice-${currentPracticePuzzle.id}`}
               puzzle={currentPracticePuzzle}
@@ -705,17 +980,26 @@ export default function App() {
               puzzleIndexLabel={`#${practiceIndex + 1}`}
               soundEnabled={progress.settings.soundEnabled}
               showCoords={progress.settings.showCoords}
+              tapConfirmMode={tapConfirmMode}
               onToggleSound={handleToggleSound}
               onToggleCoords={handleToggleCoords}
+              onToggleTapMode={handleToggleTapMode}
+              focusMode
+              onOpenCredits={() => setCreditsOpen(true)}
               onSolved={(p, usedSolution) => {
-                if (!usedSolution) handlePuzzleSolved(p.id);
+                if (!usedSolution) {
+                  handlePuzzleSolved(p.id);
+                  setPracticeCorrect((c) => c + 1);
+                }
               }}
-              onNext={handlePracticeNext}
-              nextLabel="Next Puzzle"
+              onWrong={() => setPracticeWrong((w) => w + 1)}
+              onNext={practiceOrder === 'random' ? handlePracticeRandom : handlePracticeNext}
+              nextLabel="Next"
+              showNextAlways
               allowSolveAfterRetry
               extraSideHeader={practiceControlsCard}
             />
-          </div>
+          )
         ) : (
           <div className="mx-auto max-w-md rounded-2xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-600 shadow-sm">
             No puzzles are available for this difficulty in {activePack?.title ?? 'this pack'}. Choose another difficulty or puzzle pack.
@@ -723,14 +1007,15 @@ export default function App() {
         )}
       </main>
 
-      {activePack && <p className="mx-auto max-w-5xl break-words px-4 pb-3 text-center text-xs text-stone-600">
+      {!isFocusPlay && activePack && packId !== DEFAULT_PACK_ID && mode !== 'endgame' && mode !== 'more' && <p className="mx-auto max-w-5xl break-words px-4 pb-3 text-center text-xs text-stone-600">
         Active pack: {activePack.title} · {activePack.attribution?.source ?? activePack.title} · {activePack.license}
       </p>}
-      {/* Persistent Visible Attribution Footer (every screen) */}
+      {/* Persistent Visible Attribution Footer (every screen; tucked compactly inside Focus Play) */}
+      {!isFocusPlay && (
       <footer className="border-t border-stone-200 bg-white/80 px-4 pt-4 pb-24 text-center text-xs text-stone-600 lg:pb-4">
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 sm:flex-row sm:text-left">
           <p className="leading-relaxed">
-            Included GoGameGuru collection by{' '}
+            {' '}
             <strong className="font-semibold text-stone-800">
               GoGameGuru (Younggil An &amp; David Ormerod)
             </strong>
@@ -741,7 +1026,7 @@ export default function App() {
               rel="noopener noreferrer"
               className="underline decoration-stone-400 underline-offset-2 hover:text-stone-900"
             >
-              Source on GitHub
+              Source
             </a>
             {' · '}
             <a
@@ -755,7 +1040,7 @@ export default function App() {
           </p>
           <div className="flex items-center gap-3 shrink-0">
             <span className="text-stone-500">
-              Non-commercial · Local-only{manifest ? ` · ${manifest.totalPuzzles} puzzles` : ''}
+              Non-commercial · On this device
             </span>
             <button
               type="button"
@@ -767,6 +1052,7 @@ export default function App() {
           </div>
         </div>
       </footer>
+      )}
 
       <CreditsModal
         pack={activePack}
@@ -774,15 +1060,28 @@ export default function App() {
         onClose={() => setCreditsOpen(false)}
         totalPuzzles={manifest?.totalPuzzles ?? allPuzzles.length}
       />
-      <PackImporterModal
-        open={importerOpen}
-        onClose={() => setImporterOpen(false)}
-        builtInPackIds={packIndex?.packs.map(p => p.id) ?? [DEFAULT_PACK_ID]}
-        customPacks={customPacks}
-        onPackSaved={handlePackSaved}
-        onPackDeleted={handlePackDeleted}
-        onCopyText={handleCopyText}
+      <AdminAuthModal
+        open={adminModalOpen}
+        onClose={() => setAdminModalOpen(false)}
+        user={authUser}
+        isAdmin={isAdmin}
+        onOpenImporter={() => setImporterOpen(true)}
       />
+      {isAdmin && (
+        <PackImporterModal
+          open={importerOpen}
+          onClose={() => setImporterOpen(false)}
+          builtInPackIds={packIndex?.packs.map(p => p.id) ?? [DEFAULT_PACK_ID]}
+          customPacks={localAdminPacks}
+          cloudPacks={cloudPacks}
+          isAdmin={isAdmin}
+          onPackSaved={handleLocalPackSaved}
+          onPackDeleted={handleLocalPackDeleted}
+          onCloudPackPublished={handleCloudPackPublished}
+          onCloudPackDeleted={handleCloudPackDeleted}
+          onCopyText={handleCopyText}
+        />
+      )}
       <PkResultModal
         record={activePopupMatch}
         totalTrophies={pkStore.prizesEarned.length}

@@ -8,7 +8,7 @@ visible on every screen and in Credits, alongside the selected pack's attributio
 
 ## Install a pack
 
-1. Place an array of engine-format puzzles at `public/puzzles/weiqi-lab.json`.
+1. Place an array of engine-format puzzles at `public/puzzles/weiqi-lab/puzzles.json`.
 2. Add the entry below to `packs` in `public/puzzles/manifest.json`, leaving the
    existing GoGameGuru entry and legacy top-level fields in place.
 3. Set `count` to the array's **actual** length. Set `defaultPackId` if desired.
@@ -25,7 +25,7 @@ visible on every screen and in Credits, alongside the selected pack's attributio
       "title": "Weiqi Lab",
       "license": "CC BY 4.0",
       "count": 630,
-      "path": "/puzzles/weiqi-lab.json",
+      "path": "/puzzles/weiqi-lab/puzzles.json",
       "languages": ["zh-Hans", "de", "en"],
       "difficultyRange": "unrated",
       "unlistedMoves": "uncovered",
@@ -98,14 +98,51 @@ Weiqi Lab exports should use `uncovered`: an unlisted legal move or explicitly
 unknown branch leaves board/progress unchanged, shows a neutral notice, and costs
 no life or Vault miss. This policy may be set per pack or puzzle (pack wins).
 
-Weiqi Lab's internal `weiqi-lab.puzzle` records are not this array format. Export
-`problem.size`, `setup.black/white` points as tuples, and `toPlay` as `B/W`; map its
-reviewed alternating branches into the move tree above, preserving deterministic
-primary replies, explicit failures and terminal semantics. Keep provenance and
-review evidence with the source collection. Do not copy native records blindly:
-the checker rejects them rather than silently losing goals/defense semantics.
-Use `unlistedMoves: uncovered`; only export records with supported, reviewed game
-semantics. No frontend or second Go engine is needed for the exported array.
+Weiqi Lab's internal `weiqi-lab.puzzle` v1 records are supported by the Import
+button (a single record, array, `{ "puzzles": [...] }`, or the native full-import
+`{ "records": [...], "rows": [...] }` wrapper). The strict v1 adapter reads
+`problem.setup`, `problem.toPlay`, `problem.goal`, `problem.tree` and the structured
+source difficulty. It maps success/failure/continue explicitly, keeps main and
+primary ordering, replays captures and linear refutations, and preserves the
+entire original record in `puzzle.weiqiLab`. No review or AI status is promoted.
+An unsupported or illegal branch rejects its whole record, with a reason; it is
+never pruned into an apparently correct leaf. Native passes, other ko profiles
+and display-only epilogues currently require further adapter work and are
+rejected explicitly. The installed collection has none of those constructs.
+
+### Installed Weiqi Lab collection
+
+Select **Weiqi Lab — Touch Licorice** in the regular pack selector, then use
+Practice's difficulty buttons and Previous/Next/Random controls, or play Rush.
+There is no separate review mode. The normal engine, pack-scoped progress and
+Study Vault apply. The collection has **619 playable records**: 300 easy, 199
+intermediate, 120 hard. The original source has 620 records, not 630;
+Intermediate 93 contains an unsupported pass and remains excluded. See
+`public/puzzles/weiqi-lab/import-report.json` for its source location and reason.
+
+This is the pinned Touch Licorice collection by omer-faruq, CC BY 4.0, adapted
+through Weiqi Lab. Its provenance and license are separate from GoGameGuru's
+CC BY-NC-SA 4.0 metadata. These source levels describe solution length, not
+kyu/dan rank. No AI rank is assigned. Each puzzle shows its goal and that AI
+verification is pending. Structural and Go legality checks do **not** establish
+life/death correctness or defense completeness. Existing KataGo reports and
+publication gates in Weiqi Lab are unchanged; loading this local pack does not
+certify it. No analysis, framing, deployment or publication is performed here.
+Unlisted legal moves are `uncovered`, without a mistake penalty.
+
+To reproduce offline from Weiqi Lab's existing pinned normalized import:
+
+```powershell
+node scripts/install-touch-licorice.mjs 'C:\Users\viven\Desktop\Go World\.cache\go-content\import\0f91deb3c8519254251ecc58e54a06afa644b68c\full-import.json'
+# Preview first; add --write to install the array, report and normal manifest entry.
+```
+
+The installer checks source commit/file hashes recorded in the normalized input,
+row identities, quarantine, all converted branches and legality. It records the
+input SHA-256 for reproducibility; it does not fetch or independently authenticate
+raw source bytes. `npm test` also compares all 4,208 solver nodes, 844 opponent
+replies and 2,137 refutation moves against their retained native records and
+replays every puzzle's primary solution with the actual game engine.
 
 ## IDs and localStorage
 

@@ -9,6 +9,8 @@ interface GobanBoardProps {
   nextColor: Color;
   disabled?: boolean;
   showCoords?: boolean;
+  tapConfirmMode?: 'double' | 'single';
+  compactLayout?: boolean;
   lastMove?: Point | null;
   highlightPoints?: { x: number; y: number; kind: 'wrong' | 'right' | 'hint' }[];
   koPoint?: Point | null;
@@ -18,6 +20,16 @@ interface GobanBoardProps {
 
 const CELL_SIZE = 44;
 
+export const TAP_MODE_STORAGE_KEY = 'fun_with_tsumego_tap_mode_v1';
+
+function readStoredTapMode(): 'double' | 'single' {
+  try {
+    return localStorage.getItem(TAP_MODE_STORAGE_KEY) === 'single' ? 'single' : 'double';
+  } catch {
+    return 'double';
+  }
+}
+
 export const GobanBoard: React.FC<GobanBoardProps> = ({
   board,
   boardSize,
@@ -25,12 +37,15 @@ export const GobanBoard: React.FC<GobanBoardProps> = ({
   nextColor,
   disabled = false,
   showCoords = false,
+  tapConfirmMode,
+  compactLayout = false,
   lastMove = null,
   highlightPoints = [],
   koPoint = null,
   onPlay,
   onPreviewChange,
 }) => {
+  const effectiveTapMode = tapConfirmMode ?? readStoredTapMode();
   const uid = useId().replace(/:/g, '');
   const svgRef = useRef<SVGSVGElement | null>(null);
   const lastPointerTypeRef = useRef<string>('mouse');
@@ -148,8 +163,15 @@ export const GobanBoard: React.FC<GobanBoardProps> = ({
     }
 
     if (e.pointerType === 'touch' || e.pointerType === 'pen') {
-      // Touch ergonomics: first tap previews ghost stone, second tap confirms
-      if (touchPreview && touchPreview[0] === pt[0] && touchPreview[1] === pt[1]) {
+      // Prevent browser scrolling, panning, or magnifying glass while playing on the board
+      e.preventDefault();
+      if (effectiveTapMode === 'single') {
+        setTouchPreview(null);
+        setHoverPoint(null);
+        onPreviewChange?.(null, false);
+        onPlay(pt[0], pt[1]);
+      } else if (touchPreview && touchPreview[0] === pt[0] && touchPreview[1] === pt[1]) {
+        // Double-tap confirm mode: second tap on same intersection confirms placement
         setTouchPreview(null);
         onPreviewChange?.(null, false);
         onPlay(pt[0], pt[1]);
@@ -175,15 +197,19 @@ export const GobanBoard: React.FC<GobanBoardProps> = ({
   const lineTop = toSvgY(viewport.minY) - (viewport.minY > 0 ? cutExtend : 0);
   const lineBottom = toSvgY(viewport.maxY) + (viewport.maxY < boardSize - 1 ? cutExtend : 0);
 
+  const maxSizeClass = compactLayout
+    ? 'max-w-[min(100vw-16px,660px,calc(100dvh-205px))] lg:max-w-[min(600px,calc(100dvh-160px))]'
+    : 'max-w-[min(100vw-16px,640px,calc(100dvh-240px))] lg:max-w-[560px]';
+
   return (
-    <div className="relative mx-auto w-full max-w-[min(100vw-16px,560px)] select-none">
+    <div className={`goban-locked relative mx-auto w-full select-none ${maxSizeClass}`}>
       <svg
         ref={svgRef}
         viewBox={`0 0 ${squareSize} ${squareSize}`}
-        className={`block aspect-square w-full rounded-xl shadow-[0_8px_24px_rgba(40,26,10,0.22),0_2px_6px_rgba(40,26,10,0.14)] ring-1 ring-amber-950/25 ${
+        className={`goban-locked block aspect-square w-full rounded-xl shadow-[0_8px_24px_rgba(40,26,10,0.22),0_2px_6px_rgba(40,26,10,0.14)] ring-1 ring-amber-950/25 ${
           disabled ? 'cursor-default' : 'cursor-pointer'
         }`}
-        style={{ touchAction: 'manipulation' }}
+        style={{ touchAction: 'none', overscrollBehavior: 'contain' }}
         role="img"
         aria-label={`Go board ${cols} by ${rows} view, ${nextColor === 'B' ? 'Black' : 'White'} to move${
           touchPreview ? `, previewing ${formatCoord(touchPreview[0], touchPreview[1], boardSize)}` : ''
@@ -191,6 +217,13 @@ export const GobanBoard: React.FC<GobanBoardProps> = ({
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         onPointerDown={handlePointerDown}
+        onTouchStart={(e) => {
+          if (e.touches.length === 1) e.preventDefault();
+        }}
+        onTouchMove={(e) => {
+          if (e.touches.length === 1) e.preventDefault();
+        }}
+        onContextMenu={(e) => e.preventDefault()}
       >
         <defs>
           {/* Warm Kaya wood surface */}

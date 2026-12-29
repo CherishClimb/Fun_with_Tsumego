@@ -23,3 +23,7 @@ __pycache__/
 /katago-tools/
 /tagged-puzzles.zip
 /models/
+
+# Personal lecture material stays separate from the public GoGameGuru dataset.
+/public/lessons/personal/
+/data/personal/

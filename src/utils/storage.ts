@@ -35,6 +35,7 @@ const DEFAULT_PROGRESS: StoredProgress = {
   settings: {
     soundEnabled: true,
     showCoords: false,
+    tapConfirmMode: 'double',
   },
 };
 
@@ -70,6 +71,7 @@ export function loadProgress(packId = DEFAULT_PACK_ID): StoredProgress {
       settings: {
         soundEnabled: parsed.settings?.soundEnabled ?? true,
         showCoords: parsed.settings?.showCoords ?? false,
+        tapConfirmMode: parsed.settings?.tapConfirmMode === 'single' ? 'single' : 'double',
       },
     };
   } catch {

@@ -5,6 +5,7 @@ import {
   Compass,
   Eye,
   Grid,
+  Hand,
   Maximize2,
   Minimize2,
   RotateCcw,
@@ -22,6 +23,7 @@ import {
 } from '../utils/goEngine';
 import { playStoneSound } from '../utils/sound';
 import { GobanBoard } from './GobanBoard';
+import { TurnBanner } from './TurnBanner';
 import { recordMiss, type SourceMode } from '../utils/studyVault';
 
 export type RunnerStatus = 'playing' | 'waiting_reply' | 'solved' | 'wrong' | 'showing_solution';
@@ -29,6 +31,7 @@ export type RunnerStatus = 'playing' | 'waiting_reply' | 'solved' | 'wrong' | 's
 const folderRanks = { easy: '~15k–10k', intermediate: '~9k–4k', hard: '~3k–3d+' };
 
 function rankLabel(puzzle: Puzzle): string {
+  if (puzzle.weiqiLab && !puzzle.aiRank) return 'Unrated (source level)';
   return puzzle.aiRank ? `${puzzle.aiRank} (AI est.)` : folderRanks[puzzle.difficulty];
 }
 
@@ -37,8 +40,13 @@ interface PuzzleRunnerProps {
   puzzleIndexLabel?: string;
   soundEnabled: boolean;
   showCoords: boolean;
+  tapConfirmMode?: 'double' | 'single';
   onToggleSound: () => void;
   onToggleCoords: () => void;
+  onToggleTapMode?: () => void;
+  focusMode?: boolean;
+  focusHud?: React.ReactNode;
+  onOpenCredits?: () => void;
   onSolved?: (puzzle: Puzzle, usedSolution: boolean, cleanFirstTry: boolean) => void;
   sourceMode?: SourceMode;
   onWrong?: (puzzle: Puzzle) => void;
@@ -74,8 +82,13 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
   puzzleIndexLabel,
   soundEnabled,
   showCoords,
+  tapConfirmMode = 'double',
   onToggleSound,
   onToggleCoords,
+  onToggleTapMode,
+  focusMode = false,
+  focusHud,
+  onOpenCredits,
   onSolved,
   onWrong,
   onNext,
@@ -289,7 +302,7 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
 
       const matched = currentMoves.find((m) => !m.pass && m.x === x && m.y === y);
       if (puzzle.unlistedMoves === 'uncovered' && (!matched || matched.outcome === 'unknown')) {
-        setNotice('This legal move is not covered by the reviewed solution. No mistake counted.');
+        setNotice('This legal move is not covered by the provided solution. No mistake counted.');
         return;
       }
 
@@ -464,43 +477,50 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
 
   const toMoveLabel = puzzle.playerToMove === 'B' ? 'Black to play' : 'White to play';
   const showNextButton =
-    Boolean(onNext) && (status === 'solved' || status === 'showing_solution' || showNextAlways);
+    Boolean(onNext) && (status === 'solved' || status === 'wrong' || status === 'showing_solution' || showNextAlways);
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 lg:flex-row lg:items-start lg:justify-center lg:gap-8 lg:px-6 lg:py-4">
+    <div
+      className={`mx-auto flex w-full max-w-6xl flex-col lg:flex-row lg:items-start lg:justify-center lg:gap-8 lg:px-6 ${
+        focusMode ? 'h-full justify-between gap-1.5 lg:py-2' : 'gap-3 lg:py-4'
+      }`}
+    >
       {/* Left column: Board + compact mobile status strip */}
-      <div className="flex w-full flex-col items-center lg:w-auto lg:flex-1 lg:max-w-[560px]">
-        {/* Mobile compact turn/status bar */}
-        <div className="mb-2 flex w-full max-w-[min(100vw-16px,560px)] items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className={`inline-block h-4 w-4 shrink-0 rounded-full border shadow-sm ${
-                puzzle.playerToMove === 'B'
-                  ? 'border-stone-950 bg-stone-900'
-                  : 'border-stone-400 bg-white'
-              }`}
-              aria-hidden="true"
-            />
-            <span className="truncate text-sm font-semibold text-stone-800">{toMoveLabel}</span>
-            {puzzleIndexLabel && (
-              <span className="shrink-0 rounded-md bg-stone-200/80 px-1.5 py-0.5 text-xs font-medium text-stone-600">
-                {puzzleIndexLabel}
+      <div
+        className={`flex w-full flex-col items-center lg:w-auto lg:flex-1 ${
+          focusMode ? 'max-w-[660px] mx-auto lg:max-w-[600px]' : 'lg:max-w-[560px]'
+        }`}
+      >
+        {focusMode ? (
+          <div className="mb-1 flex w-full max-w-[min(100vw-16px,660px)] items-center justify-center gap-2 px-1 lg:hidden">
+            {focusHud}
+            <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-stone-800 shadow-xs ring-1 ring-stone-200">
+              <span
+                className={`inline-block h-3 w-3 rounded-full ${
+                  (status === 'waiting_reply' ? nextColor : puzzle.playerToMove) === 'B'
+                    ? 'bg-stone-900'
+                    : 'border border-stone-400 bg-white'
+                }`}
+              />
+              <span>
+                {status === 'waiting_reply'
+                  ? 'Reply…'
+                  : puzzle.playerToMove === 'B'
+                  ? 'Black'
+                  : 'White'}
               </span>
-            )}
+            </div>
           </div>
-
-          <div className="flex max-w-[55%] flex-wrap items-center justify-end gap-1.5">
-            {(capturesTotal.B > 0 || capturesTotal.W > 0) && (
-              <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                Cap B:{capturesTotal.B} W:{capturesTotal.W}
-              </span>
-            )}
-            <span className="rounded-md bg-stone-200/80 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-stone-700">
-              {puzzle.difficulty}
-            </span>
-            <span className="text-right text-xs font-semibold text-stone-600">{rankLabel(puzzle)}</span>
+        ) : (
+          <div className="mb-1 w-full max-w-[min(100vw-16px,640px)] px-1">
+            <TurnBanner color={status === 'waiting_reply' ? nextColor : puzzle.playerToMove}
+              replying={status === 'waiting_reply'} label={status === 'solved' ? 'WELL PLAYED' : status === 'showing_solution' ? 'WATCH THE SOLUTION' : undefined} />
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[11px] font-medium text-stone-500">
+              <span>{puzzleIndexLabel}</span><span className="capitalize">{puzzle.difficulty} · {rankLabel(puzzle)}</span>
+              {(capturesTotal.B > 0 || capturesTotal.W > 0) && <span>Captured B:{capturesTotal.B} W:{capturesTotal.W}</span>}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* SVG Goban Board */}
         <GobanBoard
@@ -510,6 +530,8 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
           nextColor={nextColor}
           disabled={status !== 'playing'}
           showCoords={showCoords}
+          tapConfirmMode={tapConfirmMode}
+          compactLayout={focusMode}
           lastMove={lastMove}
           highlightPoints={highlightPoints}
           koPoint={koPoint}
@@ -517,9 +539,11 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
           onPreviewChange={handlePreviewChange}
         />
 
-        {/* Inline feedback banner on mobile (visible right beneath board) */}
+        {/* Inline feedback banner on mobile (fixed min-height in focusMode so board NEVER shifts!) */}
         <div
-          className="mt-2.5 w-full max-w-[min(100vw-16px,560px)] px-1 lg:hidden"
+          className={`w-full max-w-[min(100vw-16px,660px)] px-1 lg:hidden ${
+            focusMode ? 'mt-1.5 min-h-[48px]' : 'mt-2.5'
+          }`}
           aria-live="polite"
         >
           {status === 'solved' && (
@@ -564,16 +588,33 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
             </p>
           )}
 
-          {comment && (
-            <p className="mt-2 whitespace-pre-line rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-stone-700 shadow-xs">
-              {comment}
+          {!focusMode && comment && (
+            <details className="mt-2 rounded-xl border border-stone-200 bg-white px-3 text-sm text-stone-700" open={status === 'solved' || status === 'wrong' || undefined}>
+              <summary className="flex min-h-[44px] min-w-[44px] cursor-pointer items-center font-semibold">Explanation</summary>
+              <p className="whitespace-pre-line pb-3 leading-relaxed">{comment}</p>
+            </details>
+          )}
+          {focusMode && status === 'playing' && !notice && (
+            <p className="flex min-h-[44px] items-center justify-center text-xs font-medium text-stone-500">
+              {tapConfirmMode === 'single' ? '1-Tap mode: tap any point to play' : '2-Tap mode: tap once to preview, again to play'}
             </p>
+          )}
+          {focusMode && onOpenCredits && (
+            <div className="mt-0.5 text-center">
+              <button
+                type="button"
+                onClick={onOpenCredits}
+                className="text-[10px] font-medium text-stone-400 underline decoration-stone-300 underline-offset-2"
+              >
+                GoGameGuru · CC BY-NC-SA 4.0
+              </button>
+            </div>
           )}
         </div>
       </div>
 
       {/* Right column on Desktop (lg+): Details, comments, controls, keyboard shortcuts */}
-      <aside className="hidden lg:flex lg:w-[360px] lg:shrink-0 lg:flex-col lg:gap-4">
+      <aside className={`hidden lg:flex lg:w-[360px] lg:shrink-0 lg:flex-col ${focusMode ? 'lg:max-h-[calc(100dvh-76px)] lg:overflow-y-auto lg:gap-2.5' : 'lg:gap-4'}`}>
         {extraSideHeader}
 
         <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
@@ -612,7 +653,7 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
                 <Compass className="h-4 w-4 shrink-0 text-stone-500" />
                 <span className="text-sm">
                   {status === 'waiting_reply'
-                    ? 'Opponent responding...'
+                    ? 'Watch the response…'
                     : 'Click an intersection to play.'}
                 </span>
               </div>
@@ -657,7 +698,7 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
               </button>
             )}
 
-            {showNextButton && (
+          {showNextButton && (
               <button
                 type="button"
                 onClick={onNext}
@@ -712,6 +753,23 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
             >
               {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
             </button>
+            {onToggleTapMode && (
+              <button
+                type="button"
+                onClick={onToggleTapMode}
+                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition ${
+                  tapConfirmMode === 'single'
+                    ? 'border-emerald-400 bg-emerald-50 text-emerald-900'
+                    : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                }`}
+                title="Switch touch tap mode (1-Tap instant vs 2-Tap confirm)"
+                aria-label="Toggle single or double tap to place stone"
+                aria-pressed={tapConfirmMode === 'single'}
+              >
+                <Hand className="h-4 w-4" />
+                <span>{tapConfirmMode === 'single' ? '1-Tap' : '2-Tap'}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -796,20 +854,39 @@ export const PuzzleRunner: React.FC<PuzzleRunnerProps> = ({
             <span>ABC</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleSound}
-            className={`inline-flex min-h-[44px] min-w-[44px] flex-col items-center justify-center rounded-xl border px-2 text-[11px] font-semibold ${
-              soundEnabled
-                ? 'border-stone-200 bg-stone-50 text-stone-700'
-                : 'border-stone-200 bg-stone-100 text-stone-400'
-            }`}
-            aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
-            aria-pressed={soundEnabled}
-          >
-            {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-            <span>{soundEnabled ? 'On' : 'Off'}</span>
-          </button>
+          {!focusMode && (
+            <button
+              type="button"
+              onClick={onToggleSound}
+              className={`inline-flex min-h-[44px] min-w-[44px] flex-col items-center justify-center rounded-xl border px-2 text-[11px] font-semibold ${
+                soundEnabled
+                  ? 'border-stone-200 bg-stone-50 text-stone-700'
+                  : 'border-stone-200 bg-stone-100 text-stone-400'
+              }`}
+              aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
+              aria-pressed={soundEnabled}
+            >
+              {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              <span>{soundEnabled ? 'On' : 'Off'}</span>
+            </button>
+          )}
+
+          {onToggleTapMode && (
+            <button
+              type="button"
+              onClick={onToggleTapMode}
+              className={`inline-flex min-h-[44px] min-w-[44px] flex-col items-center justify-center rounded-xl border px-1.5 text-[10px] font-semibold ${
+                tapConfirmMode === 'single'
+                  ? 'border-emerald-400 bg-emerald-50 text-emerald-900'
+                  : 'border-stone-200 bg-stone-50 text-stone-700'
+              }`}
+              aria-label="Toggle single or double tap to place stone"
+              aria-pressed={tapConfirmMode === 'single'}
+            >
+              <Hand className="h-4 w-4" />
+              <span>{tapConfirmMode === 'single' ? '1-Tap' : '2-Tap'}</span>
+            </button>
+          )}
 
           {showNextButton && (
             <button

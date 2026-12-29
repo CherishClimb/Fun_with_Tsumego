@@ -43,6 +43,20 @@
         "license": "CC BY-NC-SA 4.0",
         "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
       }
+    },
+    {
+      "id": "weiqi-lab",
+      "title": "Weiqi Lab — Touch Licorice",
+      "license": "CC BY 4.0",
+      "count": 619,
+      "path": "/puzzles/weiqi-lab/puzzles.json",
+      "unlistedMoves": "uncovered",
+      "difficultyRange": "Source levels: beginner–advanced (unrated)",
+      "attribution": {
+        "source": "Touch Licorice tsumego by omer-faruq; adapted through Weiqi Lab",
+        "repoUrl": "https://github.com/omer-faruq-xteink/touch-licorice-apps/tree/0f91deb3c8519254251ecc58e54a06afa644b68c/apps/tsumego",
+        "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+      }
     }
   ]
 }

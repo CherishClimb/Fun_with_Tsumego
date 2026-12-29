@@ -2,7 +2,7 @@ export type Color = 'B' | 'W';
 
 export type Difficulty = 'easy' | 'intermediate' | 'hard';
 
-export type GameMode = 'practice' | 'rush' | 'daily' | 'pk' | 'vault' | 'hall';
+export type GameMode = 'practice' | 'rush' | 'daily' | 'pk' | 'vault' | 'hall' | 'endgame' | 'more';
 
 export type Point = [number, number];
 
@@ -20,6 +20,8 @@ export interface PuzzleMoveNode {
 }
 
 export interface Puzzle {
+  /** Original native record, including provenance and unchanged validation status. */
+  weiqiLab?: Record<string, unknown>;
   /** Runtime identity only; JSON IDs remain local to the pack. */
   packId?: string;
   unlistedMoves?: 'wrong' | 'uncovered';
@@ -91,6 +93,7 @@ export interface StoredProgress {
   settings: {
     soundEnabled: boolean;
     showCoords: boolean;
+    tapConfirmMode?: 'double' | 'single';
   };
 }
 
@@ -100,7 +103,8 @@ export interface PuzzlePack {
   license: string;
   count: number;
   path: string;
-  storage?: 'asset' | 'local';
+  storage?: 'asset' | 'local' | 'cloud';
+  chunkCount?: number;
   unlistedMoves?: 'wrong' | 'uncovered';
   languages?: string[];
   difficultyRange?: string | [string, string];

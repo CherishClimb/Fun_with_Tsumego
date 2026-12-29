@@ -163,7 +163,10 @@ assert.equal(packs.parsePuzzleArray(example, 'example').length, 1);
 const { default: App } = await load('src/App.tsx');
 const appHtml = renderToStaticMarkup(React.createElement(App));
 assert.match(appHtml, />PK</);
-assert.match(appHtml, /grid-cols-3/);
+assert.match(appHtml, /Main navigation/);
+assert.equal((appHtml.match(/>Endgame</g) ?? []).length, 1, 'Endgame has a direct navigation entry');
+assert.match(appHtml, />Play</);
+assert.match(appHtml, />More</);
 assert.match(appHtml, /GoGameGuru/);
 assert.match(appHtml, /CC BY-NC-SA 4.0/);
 

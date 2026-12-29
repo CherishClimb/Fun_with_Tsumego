@@ -102,6 +102,11 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose, total
             Rank tags are AI-estimated approximations via KataGo, not official human ratings.
           </p>
           <p className="text-xs text-stone-500">
+            Personal Endgame lectures retain their own source attribution, shown in the Endgame
+            screen. The supplied lecture-379.sgf credits Zhao YuHong 7p and Guo Juan 5p.
+            Its exercises follow the lecture comments and recorded lines.
+          </p>
+          <p className="text-xs text-stone-500">
             Tip for touch screens: tap an intersection once to preview a ghost stone, then tap the
             same intersection again to confirm your move. On desktop, hover previews and a single
             click places immediately.

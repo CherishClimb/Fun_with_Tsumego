@@ -25,6 +25,18 @@ bundles are copied into it during the build.
 
 ## Study Vault and Blitz Hall of Fame
 
+The **Endgame** tab opens a personal 官子 collection from `lecture-379.sgf`: 21 move-value
+questions, 3 comparisons, and 21 recorded-sequence exercises. Its lecture attribution
+is shown separately from GoGameGuru. Import an annotated lecture SGF to keep it in
+your browser. See [Endgame study notes](docs/ENDGAME_STUDY.md) for the answer rules,
+source-coordinate notes, and personal-file handling.
+
+Endgame now starts with a short mixed session, a prominent turn banner, compact
+answer cards, and a persistent Next action. Lesson details and imports sit behind
+**Lesson details**; explanations open with **Why?**. Your session and review queue
+resume on this device. Use **More** for collection switching, rankings, and settings;
+Practice, Rush, Daily, and PK are grouped under **Play**.
+
 The **Vault** tab shows the number of unmastered entries. Wrong moves and unsolved
 Show Solution requests in Practice, Daily, and Rush save puzzles to **Study Vault**.
 Repeated misses update the same entry and reopen it if previously mastered. Active

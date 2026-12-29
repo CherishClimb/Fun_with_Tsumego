@@ -1,0 +1,48 @@
+{
+  "packId": "weiqi-lab",
+  "sourceCommit": "0f91deb3c8519254251ecc58e54a06afa644b68c",
+  "normalizedImportSha256": "0fa163926021e78d7a9708f0b4b6065b9c58eeb59035aeddb9d46a49fc2fa6c6",
+  "rawRecords": 620,
+  "installed": 619,
+  "counts": {
+    "easy": 300,
+    "intermediate": 199,
+    "hard": 120
+  },
+  "skipped": [
+    {
+      "file": "apps/tsumego/data/intermediate.txt",
+      "level": "intermediate",
+      "line": 93,
+      "recordSha256": "d2e6acf9ad1dc1420d05b024e27ecfcaeee0f979e1154adf5fcfe4c54439f4db",
+      "parsed": true,
+      "gameName": "Intermediate 93",
+      "status": "quarantined",
+      "reasons": [
+        "pass-move-unsupported"
+      ],
+      "id": null,
+      "goal": null,
+      "flags": [],
+      "detail": [
+        {
+          "code": "pass-move-unsupported",
+          "detail": "W[]"
+        }
+      ]
+    }
+  ],
+  "checks": {
+    "structure": "passed",
+    "goLegality": "passed",
+    "sourceAnswersPreserved": true
+  },
+  "solutionVerification": "AI verification pending. Import and legality checks do not certify life/death answers.",
+  "notes": [
+    "Normal puzzle pack; no teacher-review mode or teacher approval is inferred.",
+    "Original source, goal, viewport, review and validation metadata retained in each puzzle.weiqiLab.",
+    "Snapshot validation metadata is unchanged; existing separate KataGo reports are not superseded.",
+    "No framing or KataGo analysis is performed by this installer. Unlisted legal moves remain uncovered.",
+    "Source levels describe solution length, not kyu/dan rank. No AI rank is invented."
+  ]
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Cloud,
   Copy,
   Download,
   FileUp,
@@ -24,6 +25,12 @@ import {
   stripRuntimeFieldsForExport,
 } from '../utils/customPacks';
 
+import {
+  deleteCloudPack,
+  loadCloudPackData,
+  publishCloudPack,
+} from '../services/cloudPacks';
+
 type DetectedFormat = 'none' | 'sgf' | 'canonical' | 'weiqi-lab' | 'mixed';
 
 interface PreviewEntry {
@@ -42,8 +49,12 @@ interface PackImporterModalProps {
   onClose: () => void;
   builtInPackIds: string[];
   customPacks: PuzzlePack[];
+  cloudPacks?: PuzzlePack[];
+  isAdmin?: boolean;
   onPackSaved: (pack: PuzzlePack, openNow: boolean) => void;
   onPackDeleted: (packId: string) => void;
+  onCloudPackPublished?: (pack: PuzzlePack, openNow: boolean) => void;
+  onCloudPackDeleted?: (packId: string) => void;
   onCopyText: (text: string, label: string) => void;
 }
 
@@ -64,13 +75,18 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
   onClose,
   builtInPackIds,
   customPacks,
+  cloudPacks = [],
+  isAdmin = false,
   onPackSaved,
   onPackDeleted,
+  onCloudPackPublished,
+  onCloudPackDeleted,
   onCopyText,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState('');
   const [format, setFormat] = useState<DetectedFormat>('none');
   const [entries, setEntries] = useState<PreviewEntry[]>([]);
   const [skipped, setSkipped] = useState<SkippedFile[]>([]);
@@ -314,6 +330,59 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
       onClose();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not save pack locally.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePublishToCloud = async () => {
+    const pack = buildPackMeta();
+    if (!pack) return;
+    setBusy(true);
+    setErrorMsg('');
+    setUploadProgress('Preparing chunks…');
+    try {
+      const { pack: published } = await publishCloudPack(
+        pack,
+        importablePuzzles,
+        (done, total) => setUploadProgress(`Uploading chunk ${done}/${total}…`)
+      );
+      resetImport();
+      setTitle('');
+      setPackId('');
+      setIdEdited(false);
+      setSource('');
+      setRepoUrl('');
+      setLicenseUrl('');
+      onCloudPackPublished?.(published, true);
+      onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to publish pack to Cloud Firestore.');
+    } finally {
+      setBusy(false);
+      setUploadProgress('');
+    }
+  };
+
+  const handleExportCloud = async (pack: PuzzlePack) => {
+    try {
+      const data = await loadCloudPackData(pack);
+      downloadJson(`${pack.id}.json`, stripRuntimeFieldsForExport(data.all));
+      onCopyText(buildManifestSnippet(pack, data.all.length), 'Cloud pack exported & manifest snippet copied!');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to export cloud pack.');
+    }
+  };
+
+  const handleDeleteCloud = async (pack: PuzzlePack) => {
+    if (!window.confirm(`Delete published cloud pack "${pack.title}" for ALL users?`)) return;
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      await deleteCloudPack(pack.id);
+      onCloudPackDeleted?.(pack.id);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete cloud pack.');
     } finally {
       setBusy(false);
     }
@@ -633,24 +702,43 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
               </p>
             )}
 
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <button
-                type="button"
-                onClick={handleSaveAndOpen}
-                disabled={busy || importablePuzzles.length === 0 || idConflictsBuiltIn}
-                className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-stone-900 px-4 text-sm font-bold text-white hover:bg-stone-800 disabled:opacity-45"
-              >
-                Save &amp; Open Pack ({importablePuzzles.length})
-              </button>
-              <button
-                type="button"
-                onClick={handleExportCurrent}
-                disabled={importablePuzzles.length === 0 || idConflictsBuiltIn}
-                className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 text-sm font-bold text-stone-800 hover:bg-stone-50 disabled:opacity-45"
-              >
-                <Download className="h-4 w-4" />
-                Export JSON
-              </button>
+            {uploadProgress && (
+              <p role="status" className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                {uploadProgress}
+              </p>
+            )}
+
+            <div className="flex flex-col gap-2">
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => void handlePublishToCloud()}
+                  disabled={busy || importablePuzzles.length === 0 || idConflictsBuiltIn}
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-45"
+                >
+                  <Cloud className="h-4 w-4" />
+                  {busy ? uploadProgress || 'Publishing…' : `Publish to Cloud for All Users (${importablePuzzles.length})`}
+                </button>
+              )}
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={handleSaveAndOpen}
+                  disabled={busy || importablePuzzles.length === 0 || idConflictsBuiltIn}
+                  className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-stone-900 px-4 text-sm font-bold text-white hover:bg-stone-800 disabled:opacity-45"
+                >
+                  Save Locally ({importablePuzzles.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCurrent}
+                  disabled={importablePuzzles.length === 0 || idConflictsBuiltIn}
+                  className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 text-sm font-bold text-stone-800 hover:bg-stone-50 disabled:opacity-45"
+                >
+                  <Download className="h-4 w-4" />
+                  Export JSON
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -659,6 +747,50 @@ export const PackImporterModal: React.FC<PackImporterModalProps> = ({
           <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
             {errorMsg}
           </p>
+        )}
+
+        {/* Published Cloud Packs Manager (Admin only) */}
+        {isAdmin && cloudPacks.length > 0 && (
+          <div className="mt-5 border-t border-stone-200 pt-4">
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-stone-900">
+              <Cloud className="h-4 w-4 text-emerald-700" />
+              Published Cloud Packs (visible to all users)
+            </h3>
+            <ul className="mt-2 space-y-2">
+              {cloudPacks.map((p) => (
+                <li
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-bold text-stone-900">{p.title}</div>
+                    <div className="text-xs text-stone-600">
+                      {p.count} puzzles · {p.license} · {p.unlistedMoves ?? 'wrong'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleExportCloud(p)}
+                      aria-label={`Export ${p.title}`}
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-stone-300 bg-white text-stone-700 hover:bg-stone-100"
+                    >
+                      <Copy className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteCloud(p)}
+                      disabled={busy}
+                      aria-label={`Delete ${p.title}`}
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-45"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         {/* Saved Local Packs Manager */}

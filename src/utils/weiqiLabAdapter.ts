@@ -1,3 +1,4 @@
+import { convertNativeWeiqiLab } from './weiqiLabNative';
 import type { Color, Difficulty, Outcome, Point, Puzzle, PuzzleMoveNode } from './types';
 import { createEmptyBoard, playStone } from './goEngine';
 import { slugifyPuzzleId } from './sgfParser';
@@ -107,6 +108,7 @@ export function isWeiqiLabPayload(value: unknown): boolean {
   if (isRecord(value) && Array.isArray(value.puzzles) && value.puzzles.some(isWeiqiLabRecord)) {
     return true;
   }
+  if (isRecord(value) && Array.isArray(value.records) && value.records.some(isWeiqiLabRecord)) return true;
   return false;
 }
 
@@ -209,6 +211,8 @@ export function convertWeiqiLabPayload(
     ? payload
     : isRecord(payload) && Array.isArray(payload.puzzles)
     ? payload.puzzles
+    : isRecord(payload) && Array.isArray(payload.records)
+    ? payload.records
     : [payload];
 
   const puzzles: Puzzle[] = [];
@@ -219,6 +223,13 @@ export function convertWeiqiLabPayload(
     const rec = records[idx];
     if (!isRecord(rec)) {
       skipped.push({ index: idx, reason: 'Record is not a JSON object.' });
+      continue;
+    }
+
+    if (rec.schemaVersion !== undefined && isWeiqiLabRecord(rec)) {
+      try { puzzles.push(convertNativeWeiqiLab(rec)); }
+      catch (error) { skipped.push({ index: idx, ...(typeof rec.id === 'string' ? { id: rec.id } : {}),
+        reason: error instanceof Error ? error.message : 'Unsupported native puzzle.' }); }
       continue;
     }
 
